@@ -7,7 +7,9 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "build": "prisma generate && tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "admin:list": "ts-node src/scripts/adminAccounts.ts list",
+    "admin:reset-password": "ts-node src/scripts/adminAccounts.ts reset-password"
    
   },
   "keywords": [],

@@ -1,6 +1,6 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 
 import authRoutes from './routes/auth.routes';
 import orderRoutes from './routes/order.routes';
@@ -20,8 +20,6 @@ import contactRoutes from './routes/contact.route';
   return this.toString();
 };
 
-dotenv.config();
-
 const app = express();
 const PORT = process.env.PORT || 4000;
 app.get('/', (req, res) => {
@@ -36,7 +34,7 @@ app.post(
 
 app.use(cors(
   {
-    origin: ['https://kinge-up-fe.vercel.app','https://www.kingdup.com'],
+    origin: ['https://kinge-up-fe.vercel.app','https://www.kingdup.com', 'http://localhost:5173'],
     credentials: true,
   },
 ));

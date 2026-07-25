@@ -1,6 +1,7 @@
 import { Router } from 'express';
-import { createCheckoutSession } from '../controllers/checkout.controller';
+import { createCheckoutSession, getShippingRates } from '../controllers/checkout.controller';
 
 const router = Router();
+router.post('/shipping-rates', getShippingRates);
 router.post('/create-checkout-session', createCheckoutSession);
 export default router;

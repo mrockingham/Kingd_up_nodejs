@@ -27,6 +27,16 @@ model Order {
   shippingId Int?
   shipping   ShippingAddress? @relation(fields: [shippingId], references: [id])
   stripeSessionId String?     @unique
+  stripePaymentIntentId String? @unique
+  subtotal     Float          @default(0)
+  shippingCost Float          @default(0)
+  currency     String         @default("usd")
+  printfulOrderId String?     @unique
+  printfulStatus String?
+  printfulShippingMethod String?
+  fulfillmentError String?
+  trackingNumber String?
+  trackingUrl String?
   total      Float
   status     String           @default("pending")
   createdAt  DateTime         @default(now())

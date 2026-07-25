@@ -125,3 +125,31 @@ export const me: RequestHandler = async (req: AuthedRequest, res: Response): Pro
     isAdmin: user.isAdmin,
   });
 };
+
+export const changePassword: RequestHandler = async (req: AuthedRequest, res: Response): Promise<void> => {
+  const user = req.user;
+  const { currentPassword, newPassword } = req.body;
+
+  if (!user) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+    res.status(400).json({ error: 'currentPassword and newPassword are required' });
+    return;
+  }
+  if (newPassword.length < 12) {
+    res.status(400).json({ error: 'New password must be at least 12 characters' });
+    return;
+  }
+
+  const passwordMatches = await bcrypt.compare(currentPassword, user.passwordHash);
+  if (!passwordMatches) {
+    res.status(401).json({ error: 'Current password is incorrect' });
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, 12);
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+  res.status(200).json({ message: 'Password updated successfully' });
+};

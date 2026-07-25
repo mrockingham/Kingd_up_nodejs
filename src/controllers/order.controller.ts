@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import jwt from 'jsonwebtoken';
+import { AuthedRequest } from '../middleware/auth';
 
 const prisma = new PrismaClient();
 const JWT_SECRET = process.env.JWT_SECRET || 'supersecret';
@@ -116,9 +117,7 @@ if (!order) {
 
 export const getOrderById = async (req: Request, res: Response): Promise<void> => {
   try {
-    // 1. Get the authenticated user's ID
-    console.log('req', req)
-    const userId = (req as any).userId;
+    const userId = (req as AuthedRequest).user?.id;
     // 2. Get the order ID from the URL parameter
     const { orderId } = req.params;
 
@@ -163,9 +162,7 @@ export const getOrderById = async (req: Request, res: Response): Promise<void> =
 
 export const getMyOrders = async (req: Request, res: Response): Promise<void> => {
   try {
-
-
-    const userId = (req as any).userId;
+    const userId = (req as AuthedRequest).user?.id;
 
     if (!userId) {
       res.status(401).json({ error: 'User not authenticated' });
