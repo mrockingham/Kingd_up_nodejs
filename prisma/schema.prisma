@@ -82,7 +82,8 @@ model Product {
 
 model Variant {
   id                 Int        @id @default(autoincrement())
-  printfulId         BigInt     @unique
+  printfulId         BigInt
+  syncVariantId      BigInt?    @unique
   productId          Int
   name               String
   sku                String

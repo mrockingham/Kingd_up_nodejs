@@ -10,6 +10,7 @@ const PRINTFUL_URL = process.env.PRINTFUL_BASE_URL
 
 const printful = axios.create({
   baseURL: PRINTFUL_URL,
+  timeout: 20000,
   headers: {
     Authorization: `Bearer ${PRINTFUL_API_KEY}`,
   },
@@ -93,11 +94,15 @@ export const createPrintfulOrder = async (
 
 export const syncPrintfulProducts = async () => {
   try {
-    const response = await printful.get('/store/products');
-    const products = response.data.result;
-
-    const validPrintfulIds = products.map((p: { id: string | number | bigint | boolean; }) => BigInt(p.id));
-
+    const products: any[] = [];
+    for (;;) {
+      const { data } = await printful.get('/store/products', {
+        params: { limit: 100, offset: products.length }
+      });
+      if (!Array.isArray(data.result)) throw new Error('Invalid product list');
+      products.push(...data.result);
+      if (!data.result.length || products.length >= data.paging.total) break;
+    }
     let productCount = 0;
     let variantCount = 0;
 
@@ -113,7 +118,7 @@ export const syncPrintfulProducts = async () => {
         continue;
       }
 
-      const slug = slugify(productName, { lower: true, strict: true });
+      const slug = slugify(productName, { lower: true, strict: true }) + '-' + product.id;
 
       const savedProduct = await prisma.product.upsert({
         where: { printfulId: product.id },
@@ -151,37 +156,39 @@ export const syncPrintfulProducts = async () => {
      
         const thumbnailUrl = previewFile?.preview_url || defaultFile?.preview_url || '';
 
-        if (!orderableVariantId) {
+        if (!variant.id || !orderableVariantId || !Number.isFinite(price) || price <= 0) {
           console.warn(`⏭️ Skipping variant with no orderable ID: ${variant.name}`);
           continue;
         }
 
         await prisma.variant.upsert({
-          where: { printfulId: orderableVariantId },
+          where: { syncVariantId: variant.id },
           update: {
+            printfulId: orderableVariantId,
             productId: savedProduct.id,
             designFileId: designFileId,
             name: variant.name,
-            sku: variant.sku,
+            sku: variant.sku || String(variant.id),
             retailPrice: variant.retail_price,
             price,
             thumbnailUrl: thumbnailUrl, 
             size: variant.size,
             color: variant.color,
-            availabilityStatus: variant.availability_status,
+            availabilityStatus: variant.availability_status || 'unknown',
           },
           create: {
+            syncVariantId: variant.id,
             printfulId: orderableVariantId,
             productId: savedProduct.id,
             designFileId: designFileId, 
             name: variant.name,
-            sku: variant.sku,
+            sku: variant.sku || String(variant.id),
             retailPrice: variant.retail_price,
             price,
             thumbnailUrl: thumbnailUrl,
             size: variant.size,
             color: variant.color,
-            availabilityStatus: variant.availability_status,
+            availabilityStatus: variant.availability_status || 'unknown',
           },
         });
 
@@ -189,19 +196,14 @@ export const syncPrintfulProducts = async () => {
       }
     }
 
-    const deleteResult = await prisma.product.deleteMany({
-      where: {
-        printfulId: {
-          notIn: validPrintfulIds,
-        },
-      },
-    });
-
-    console.log(`✅ Synced ${productCount} products and ${variantCount} variants`);
-    if (deleteResult.count > 0) {
-      console.log(`🧹 Cleaned up ${deleteResult.count} stale/deleted products.`);
-    }
+    console.log('Synced %d products and %d variants', productCount, variantCount);
   } catch (error) {
-    console.error('❌ Failed to sync Printful products:', error);
+    const code = axios.isAxiosError(error) ? error.response?.status || error.code : error?.code;
+    console.error('Printful catalog sync failed', code || 'unknown');
+    throw new Error('Catalog import failed');
   }
 };
+
+export async function seedEmptyCatalog() {
+  if (await prisma.variant.count() === 0) await syncPrintfulProducts();
+}

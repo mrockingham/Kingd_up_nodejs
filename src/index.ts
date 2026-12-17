@@ -1,3 +1,5 @@
+import 'dotenv/config';
+import { seedEmptyCatalog } from './services/printful.services';
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
@@ -11,7 +13,6 @@ import cartItemRoutes from './routes/cartItem.routes';
 import checkoutRoutes from './routes/checkout.routes';
 
 import { handleStripeWebhook } from './controllers/checkout.controller';
-import printfulDebugRoutes from './routes/printfulDebug.routes';
 import contactRoutes from './routes/contact.route';
 
 
@@ -54,12 +55,12 @@ app.use('/products', productRoutes);
 app.use('/cart', cartRoutes);
 app.use('/cart/items', cartItemRoutes);
 app.use('/checkout', checkoutRoutes);
-app.use('/debug/printful', printfulDebugRoutes);
 app.use('/contact', contactRoutes);
 
 
 
 app.listen(PORT, () => {
+  seedEmptyCatalog().catch(() => console.error('Catalog initialization failed'));
   console.log(`Server listening on port ${PORT}`);
 });
 

@@ -8,6 +8,7 @@ import {
 } from "../controllers/admin.controller";
 
 const router = Router();
+router.use(authenticate, isAdmin);
 
 
 // GET /api/admin/orders - Get all orders
