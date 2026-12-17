@@ -23,8 +23,8 @@ type Draft = {
 };
 
 // Never confirm a Printful order from the sandbox. No external writes by default.
-export async function submitDraft(body:Draft) {
-  if(process.env.PRINTFUL_TEST_MODE !== 'draft') return {state:'SIMULATED'};
+export async function submitDraft(body:Draft, authorized=false) {
+  if(!authorized) return {state:'SIMULATED'};
   if(!PRINTFUL_API_KEY || !/^https:\/\/api\.printful\.com\/?$/.test(PRINTFUL_URL || ''))
     throw new Error('Invalid draft configuration');
   const previous=await printful.get('/orders/@'+body.external_id,{
@@ -33,9 +33,14 @@ export async function submitDraft(body:Draft) {
   const response=previous.status===404
     ? await printful.post('/orders',body,{params:{confirm:0}})
     : previous;
-  const order=response.data?.result;
+  const order=previous.status===404
+    ? (await printful.get('/orders/@'+body.external_id)).data?.result
+    : response.data?.result;
   if(!order?.id || order.status!=='draft' || order.external_id!==body.external_id)
     throw new Error('Unexpected draft response');
+  if(order.items?.length!==body.items.length || !body.items.every(item=>order.items.some(
+    saved=>Number(saved.sync_variant_id)===item.sync_variant_id && saved.quantity===item.quantity)))
+    throw new Error('Draft line mismatch');
   return {state:'DRAFT',printfulId:String(order.id)};
 }
 

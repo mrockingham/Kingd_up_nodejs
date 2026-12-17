@@ -98,12 +98,14 @@ export async function settle(s: Stripe.Checkout.Session) {
     return true;
   }
   try {
+    const target=process.env.PRINTFUL_DRAFT_TEST_ORDER_ID;
+    const matching=target && await db.order.findUnique({where:{stripeSessionId:s.id},select:{id:true}});
     const result=await submitDraft({
       external_id:'ku'+id.replace(/-/g,'').slice(0,28),
       recipient:{name:dest.name,email,address1:a.line1,address2:a.line2 || undefined,
         city:a.city,state_code:a.state,country_code:a.country,zip:a.postal_code},
       items:lines.map(i=>({sync_variant_id:i.syncId,quantity:i.quantity}))
-    });
+    }, Boolean(matching && String(matching.id)===target && email==='kingdup-test@example.com'));
     await db.checkoutSnapshot.update({where:{id},data:result});
   } catch {
     await db.checkoutSnapshot.updateMany({where:{id,state:'SENDING'},data:{state:'RETRY'}});
@@ -117,11 +119,15 @@ export async function handleStripeWebhook(req:Request,res:Response) {
   if(!stripe || !signing){res.sendStatus(503);return;}
   let event:Stripe.Event;
   try { event=stripe.webhooks.constructEvent(req.body,req.get('stripe-signature') || '',signing); }
-  catch { res.sendStatus(400);return; }
+  catch { console.warn('Stripe webhook signature rejected');res.sendStatus(400);return; }
   if(event.livemode || event.type!=='checkout.session.completed' || !event.data.object.metadata?.snapshot){
     res.sendStatus(200);return;
   }
-  try { await settle(event.data.object); res.sendStatus(200); }
+  try {
+    const processed=await settle(event.data.object);
+    if(processed) console.info('Verified Stripe sandbox checkout webhook',event.id);
+    res.sendStatus(200);
+  }
   catch {console.error('Test checkout processing pending',event.id);res.sendStatus(503);}
 }
 
@@ -136,4 +142,21 @@ export async function reconcile(req:Request,res:Response){
     const paid=await settle(await stripe.checkout.sessions.retrieve(id));
     res.sendStatus(paid ? 200 : 409);
   } catch {res.sendStatus(503);}
+}
+
+// Explicitly replay only the selected sandbox fixture, never all store traffic.
+export async function replayTestDraft() {
+  const target=process.env.PRINTFUL_DRAFT_TEST_ORDER_ID;
+  if(!stripe || !target || !/^[1-9]\d*$/.test(target)) return;
+  const order=await db.order.findUnique({where:{id:Number(target)},include:{guest:true}});
+  if(order?.status!=='TEST_PAID' || !order.stripeSessionId?.startsWith('cs_test_') ||
+     order.guest?.email!=='kingdup-test@example.com') return;
+  const session=await stripe.checkout.sessions.retrieve(order.stripeSessionId);
+  if(session.livemode!==false || session.payment_status!=='paid' ||
+     session.customer_details?.email!==order.guest.email || !session.metadata?.snapshot) return;
+  const changed=await db.checkoutSnapshot.updateMany({
+    where:{id:session.metadata.snapshot,sessionId:session.id,state:{in:['SIMULATED','RETRY']},printfulId:null},
+    data:{state:'RETRY'}
+  });
+  if(changed.count) await settle(session);
 }

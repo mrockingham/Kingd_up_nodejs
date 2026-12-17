@@ -12,7 +12,7 @@ import cartRoutes from './routes/cart.routes';
 import cartItemRoutes from './routes/cartItem.routes';
 import checkoutRoutes from './routes/checkout.routes';
 
-import { handleStripeWebhook } from './controllers/checkout.controller';
+import { handleStripeWebhook, replayTestDraft } from './controllers/checkout.controller';
 import contactRoutes from './routes/contact.route';
 
 
@@ -60,6 +60,7 @@ app.use('/contact', contactRoutes);
 
 
 app.listen(PORT, () => {
+  replayTestDraft().catch(() => console.error('Sandbox draft verification pending'));
   seedEmptyCatalog().catch(() => console.error('Catalog initialization failed'));
   console.log(`Server listening on port ${PORT}`);
 });

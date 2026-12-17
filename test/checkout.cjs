@@ -12,7 +12,7 @@ process.env.STRIPE_SECRET_KEY='sk_test_fixture';
 process.env.STRIPE_WEBHOOK_SECRET='whsec_fixture';
 process.env.PRINTFUL_API_KEY='fake';
 process.env.PRINTFUL_BASE_URL='https://api.printful.com';
-delete process.env.PRINTFUL_TEST_MODE;
+delete process.env.PRINTFUL_DRAFT_TEST_ORDER_ID;
 const db=new PrismaClient();
 let expectedId,params,paid,draft,posts=0;
 const sid='cs_test_'+randomUUID().replaceAll('-','');
@@ -55,7 +55,7 @@ test('checkout from a frozen cart, signed retries and draft recovery',async t=>{
   await db.cartItem.update({where:{id:line.id},data:{quantity:3}});
   paid={id:sid,metadata:{snapshot:id},livemode:false,status:'complete',mode:'payment',payment_status:'paid',
     currency:'usd',amount_subtotal:6600,amount_total:7100,shipping_cost:{amount_total:500},
-    customer_details:{email:'fixture@example.com'},collected_information:{shipping_details:{
+    customer_details:{email:'kingdup-test@example.com'},collected_information:{shipping_details:{
       name:'Test Only',address:{line1:'123 Test',city:'Portland',state:'OR',country:'US',postal_code:'97201'}
     }}};
   assert.equal(await webhook(paid,false),400);
@@ -65,8 +65,10 @@ test('checkout from a frozen cart, signed retries and draft recovery',async t=>{
   await assert.rejects(handler.settle({...paid,collected_information:null}));
   const where={stripeSessionId:sid};
   assert.equal(await db.order.count({where}),0);
-  process.env.PRINTFUL_TEST_MODE='draft';
-  assert.equal(await webhook(paid),503);
+  assert.equal(await webhook(paid),200);
+  assert.equal(posts,0);
+  process.env.PRINTFUL_DRAFT_TEST_ORDER_ID=String((await db.order.findUnique({where})).id);
+  await assert.rejects(handler.replayTestDraft());
   assert.equal(posts,1);
   assert.equal((await db.checkoutSnapshot.findUnique({where:{id}})).state,'RETRY');
   assert.equal(await webhook(paid),200);
@@ -77,6 +79,6 @@ test('checkout from a frozen cart, signed retries and draft recovery',async t=>{
   assert.equal(order.total,71);assert.equal(order.orderItems[0].quantity,2);
   assert.equal((await db.cartItem.findUnique({where:{id:line.id}})).quantity,3);
   assert.equal((await db.checkoutSnapshot.findUnique({where:{id}})).state,'DRAFT');
-  delete process.env.PRINTFUL_TEST_MODE;
+  delete process.env.PRINTFUL_DRAFT_TEST_ORDER_ID;
   assert.deepEqual(await require('../dist/services/printful.services').submitDraft({}),{state:'SIMULATED'});
 });
