@@ -1,0 +1,6 @@
+CREATE TABLE "CheckoutSnapshot" (
+  "id" TEXT PRIMARY KEY, "sessionId" TEXT UNIQUE, "cartId" INTEGER NOT NULL, "userId" INTEGER,
+  "lines" JSONB NOT NULL, "subtotal" INTEGER NOT NULL, "shipping" INTEGER NOT NULL,
+  "state" TEXT NOT NULL DEFAULT 'OPEN', "printfulId" TEXT,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL
+);

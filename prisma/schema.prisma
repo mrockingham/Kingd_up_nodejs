@@ -121,3 +121,17 @@ model CartItem {
   product Product  @relation(fields: [productId], references: [id])
   variant Variant? @relation(fields: [variantId], references: [id])
 }
+
+model CheckoutSnapshot {
+  id String @id
+  sessionId String? @unique
+  cartId Int
+  userId Int?
+  lines Json
+  subtotal Int
+  shipping Int
+  state String @default("OPEN")
+  printfulId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

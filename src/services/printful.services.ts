@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { PrismaClient } from '@prisma/client';
 import slugify from 'slugify';
-import type { Stripe } from 'stripe';
+
 
 const prisma = new PrismaClient();
 
@@ -16,81 +16,28 @@ const printful = axios.create({
   },
 });
 
-export const createPrintfulOrder = async (
-  cartId: number,
-  shipping: {
-    address?: Stripe.Address | null;
-    name: string | null;
-  },
-  email: string,
-  customerPhone: string | null
-): Promise<any> => {
-  
-  // 1. Get cart data
-  const cart = await prisma.cart.findUnique({
-    where: { id: cartId },
-    include: {
-      items: {
-        include: { variant: true },
-      },
-    },
-  });
-
-  if (!cart) {
-    throw new Error(`Cart with ID ${cartId} not found.`);
-  }
-
-  // 2. Format cart items for Printful
-  const printfulItems = cart.items.map(item => {
-    if (!item?.variant?.printfulId) {
-      throw new Error(`Missing printfulId for variant ${item?.variant?.id}.`);
-    }
-    if (!item?.variant?.designFileId) {
-    
-      throw new Error(`Missing designFileId for variant ${item?.variant?.id}. Please re-sync products.`);
-    }
-
-    return {
-      variant_id: parseInt(item.variant.printfulId.toString(), 10),
-      quantity: item.quantity,
-      files: [
-        {
-         
-          id: item.variant.designFileId 
-        }
-      ]
-    };
- 
-  });
-
-  // 3. Format the Printful request body
-  const orderData = {
-    recipient: {
-      name: shipping.name,
-      address1: shipping.address!.line1,
-      address2: shipping.address!.line2 || undefined,
-      city: shipping.address!.city,
-      state_code: shipping.address!.state,
-      country_code: shipping.address!.country,
-      zip: shipping.address!.postal_code,
-      email: email,
-      phone: customerPhone || undefined,
-    },
-    items: printfulItems,
-    confirm: true,
-  };
-
-  try {
-    // 4. Send the order to Printful
-    const response = await printful.post('/orders', orderData);
-    console.log('✅ Printful order created:', response.data.result.id);
-    return response.data.result;
-  } catch (error: any) {
-    console.error("❌ Printful API Error:", error.response?.data);
-    throw new Error('Failed to create Printful order');
-  }
+type Draft = {
+  external_id:string;
+  recipient:Record<string,string>;
+  items:{sync_variant_id:number;quantity:number}[];
 };
 
+// Never confirm a Printful order from the sandbox. No external writes by default.
+export async function submitDraft(body:Draft) {
+  if(process.env.PRINTFUL_TEST_MODE !== 'draft') return {state:'SIMULATED'};
+  if(!PRINTFUL_API_KEY || !/^https:\/\/api\.printful\.com\/?$/.test(PRINTFUL_URL || ''))
+    throw new Error('Invalid draft configuration');
+  const previous=await printful.get('/orders/@'+body.external_id,{
+    validateStatus:code=>code===200 || code===404
+  });
+  const response=previous.status===404
+    ? await printful.post('/orders',body,{params:{confirm:0}})
+    : previous;
+  const order=response.data?.result;
+  if(!order?.id || order.status!=='draft' || order.external_id!==body.external_id)
+    throw new Error('Unexpected draft response');
+  return {state:'DRAFT',printfulId:String(order.id)};
+}
 
 export const syncPrintfulProducts = async () => {
   try {
