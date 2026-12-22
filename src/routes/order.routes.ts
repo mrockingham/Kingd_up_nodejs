@@ -1,11 +1,10 @@
 import { Router } from 'express';
-import { createOrder,getMyOrders,getOrderById,getOrderByLookup,getOrderBySessionId } from '../controllers/order.controller';
+import { getMyOrders,getOrderById,getOrderByLookup,getOrderBySessionId } from '../controllers/order.controller';
 import { authenticate } from '../middleware/auth';
 
 const router = Router();
 
-// User order (with token) or guest (no token)
-router.post('/', createOrder);
+// Orders are only created by checkout, after Stripe confirms the payment.
 router.get('/session/:sessionId', getOrderBySessionId);
 router.get('/myorders', authenticate, getMyOrders);
 router.get('/:orderId', authenticate, getOrderById); 

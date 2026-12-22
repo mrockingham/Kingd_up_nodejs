@@ -1,9 +1,9 @@
 import { Request, Response, NextFunction, RequestHandler } from "express";
 import jwt from "jsonwebtoken";
 import { PrismaClient } from "@prisma/client";
+import { JWT_SECRET } from "../utils/jwtSecret";
 
 const prisma = new PrismaClient(); 
-const JWT_SECRET = process.env.JWT_SECRET || "supersecret";
 
 export type AuthedRequest = Request & { user?: any };
 

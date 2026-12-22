@@ -1,31 +1,27 @@
 import { Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
+import { canAccessCart, getRequestUserId, signGuestCart } from '../utils/cartAccess';
 
 const prisma = new PrismaClient();
 
 export const createOrGetCart = async (req: Request, res: Response): Promise<void> => {
-  const { userId } = req.body;
+  // The owner comes from the login token, never from the request body.
+  const userId = getRequestUserId(req);
 
   try {
     if (userId) {
-
       const user = await prisma.user.findUnique({ where: { id: userId } });
       if (!user) {
         res.status(404).json({ message: 'User not found' });
         return;
       }
 
-      let cart = await prisma.cart.findFirst({
+      const cart = await prisma.cart.upsert({
         where: { userId },
+        update: {},
+        create: { userId },
         include: { items: true },
       });
-
-      if (!cart) {
-        cart = await prisma.cart.create({
-          data: { userId },
-          include: { items: true },
-        });
-      }
 
       res.status(200).json(cart);
     } else {
@@ -35,7 +31,7 @@ export const createOrGetCart = async (req: Request, res: Response): Promise<void
         include: { items: true },
       });
 
-      res.status(201).json(cart);
+      res.status(201).json({ ...cart, cartToken: signGuestCart(cart.id) });
     }
   } catch (error) {
     console.error('❌ Error creating/fetching cart:', error);
@@ -44,11 +40,15 @@ export const createOrGetCart = async (req: Request, res: Response): Promise<void
 };
 
 export const getCartWithTotal = async (req: Request, res: Response): Promise<any> => {
-  const { cartId } = req.params;
+  const cartId = Number(req.params.cartId);
+
+  if (!Number.isSafeInteger(cartId) || cartId < 1) {
+    return res.status(400).json({ error: 'Invalid cart ID' });
+  }
 
   try {
     const cart = await prisma.cart.findUnique({
-      where: { id: parseInt(cartId, 10) },
+      where: { id: cartId },
       include: {
         items: {
           include: {
@@ -59,7 +59,8 @@ export const getCartWithTotal = async (req: Request, res: Response): Promise<any
       },
     });
 
-    if (!cart) {
+    // The same answer for a missing cart and someone else's cart.
+    if (!cart || !canAccessCart(req, cart)) {
       return res.status(404).json({ error: 'Cart not found' });
     }
 
