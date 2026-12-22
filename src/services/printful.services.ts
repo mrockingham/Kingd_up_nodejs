@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { PrismaClient } from '@prisma/client';
 import slugify from 'slugify';
+import { printfulConfigured } from '../utils/checkoutConfig';
 
 
 const prisma = new PrismaClient();
@@ -22,13 +23,18 @@ type Draft = {
   items:{sync_variant_id:number;quantity:number}[];
 };
 
-// Never confirm a Printful order from the sandbox. No external writes by default.
-export async function submitDraft(body:Draft, authorized=false) {
-  if(!authorized) return {state:'SIMULATED'};
+export type SubmitMode = 'simulate' | 'test-draft' | 'live-draft' | 'live-confirm';
+
+// Printful statuses of an order it has accepted. 'failed' and 'canceled' need a person.
+const ACCEPTED=['inreview','pending','inprocess','onhold','partial','fulfilled'];
+
+// Only a live payment can be confirmed, which is when Printful charges the store.
+// No external writes by default.
+export async function submitOrder(body:Draft, mode:SubmitMode='simulate') {
+  if(mode==='simulate') return {state:'SIMULATED'};
   let step='configuration';
   try {
-  if(!PRINTFUL_API_KEY || !/^https:\/\/api\.printful\.com\/?$/.test(PRINTFUL_URL || ''))
-    throw new Error('Invalid draft configuration');
+  if(!printfulConfigured()) throw new Error('Invalid Printful configuration');
   step='lookup';
   const previous=await printful.get('/orders/@'+body.external_id,{
     validateStatus:code=>code===200 || code===404
@@ -38,20 +44,29 @@ export async function submitDraft(body:Draft, authorized=false) {
     ? await printful.post('/orders',body,{params:{confirm:0}})
     : previous;
   step='readback';
-  const order=previous.status===404
+  let order=previous.status===404
     ? (await printful.get('/orders/@'+body.external_id)).data?.result
     : response.data?.result;
-  step='draft status';
-  if(!order?.id || order.status!=='draft' || order.external_id!==body.external_id)
-    throw new Error('Unexpected draft response');
+  step='order status';
+  // A live draft may already have been approved by hand in Printful.
+  const expected=mode==='test-draft' ? ['draft'] : ['draft',...ACCEPTED];
+  if(!order?.id || !expected.includes(order.status) || order.external_id!==body.external_id)
+    throw new Error('Unexpected order response');
   step='line verification';
   if(order.items?.length!==body.items.length || !body.items.every(item=>order.items.some(
     saved=>Number(saved.sync_variant_id)===item.sync_variant_id && saved.quantity===item.quantity)))
-    throw new Error('Draft line mismatch');
-  return {state:'DRAFT',printfulId:String(order.id)};
+    throw new Error('Order line mismatch');
+  if(mode==='live-confirm' && order.status==='draft') {
+    step='confirm';
+    await printful.post(`/orders/${order.id}/confirm`);
+    step='confirm readback';
+    order=(await printful.get('/orders/@'+body.external_id)).data?.result;
+    if(!ACCEPTED.includes(order?.status)) throw new Error('Order was not accepted');
+  }
+  return {state:order.status==='draft' ? 'DRAFT' : 'SUBMITTED',printfulId:String(order.id)};
   } catch (error) {
     const status=axios.isAxiosError(error) ? error.response?.status || 'network' : 'validation';
-    console.warn('Printful draft step failed',step,status);
+    console.warn('Printful order step failed',step,status);
     if(status===401 || status===403) {
       try {
         const {data}=await printful.get('/oauth/scopes');
@@ -63,7 +78,7 @@ export async function submitDraft(body:Draft, authorized=false) {
         }
       } catch { console.warn('Printful scope check unavailable'); }
     }
-    throw new Error('Printful draft verification failed');
+    throw new Error('Printful order verification failed');
   }
 }
 
@@ -78,6 +93,9 @@ export const syncPrintfulProducts = async () => {
       products.push(...data.result);
       if (!data.result.length || products.length >= data.paging.total) break;
     }
+    // An empty list more likely means the wrong store or token than an empty shop.
+    if (!products.length) throw new Error('Printful returned no products');
+    const variantIds: number[] = [];
     let productCount = 0;
     let variantCount = 0;
 
@@ -167,10 +185,26 @@ export const syncPrintfulProducts = async () => {
           },
         });
 
+        variantIds.push(variant.id);
         variantCount++;
       }
     }
 
+    // Only reached after a complete import. Past orders still point at these rows, so hide
+    // what Printful no longer has instead of deleting it.
+    const hidden = await prisma.product.updateMany({
+      where: { synced: true, printfulId: { notIn: products.map(p => p.id) } },
+      data: { synced: false },
+    });
+    await prisma.variant.updateMany({
+      where: {
+        availabilityStatus: { not: 'discontinued' },
+        OR: [{ syncVariantId: null }, { syncVariantId: { notIn: variantIds } }],
+      },
+      data: { availabilityStatus: 'discontinued' },
+    });
+
+    console.log('Hid %d products that are no longer in Printful', hidden.count);
     console.log('Synced %d products and %d variants', productCount, variantCount);
   } catch (error) {
     const code = axios.isAxiosError(error) ? error.response?.status || error.code : error?.code;

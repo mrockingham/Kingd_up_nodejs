@@ -16,11 +16,12 @@ export const getAllProducts = async (req: Request, res: Response) => {
       sort = 'createdAt_desc', // default sort
     } = req.query;
 
-    const pageNumber = parseInt(page as string, 10);
-    const pageSize = parseInt(limit as string, 10);
+    const pageNumber = Math.max(1, parseInt(page as string, 10) || 1);
+    const pageSize = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 10));
     const skip = (pageNumber - 1) * pageSize;
 
-    const filters: any = {};
+    // synced is false once a product is no longer in the Printful store.
+    const filters: any = { synced: true };
 
     if (q) {
       filters.name = {
@@ -77,15 +78,14 @@ export const getAllProducts = async (req: Request, res: Response) => {
 
 export const getProductById = async (req: Request, res: Response): Promise<void> => {
   const id = parseInt(req.params.id, 10);
-  console.log('is called product controller');
   if (isNaN(id)) {
     res.status(400).json({ error: 'Invalid product ID' });
     return;
   }
 
   try {
-    const product = await prisma.product.findUnique({
-      where: { id },
+    const product = await prisma.product.findFirst({
+      where: { id, synced: true },
       include: { variants: true },
     });
 
@@ -105,8 +105,8 @@ export const getProductBySlug = async (req: Request, res: Response): Promise<voi
   try {
     const { slug } = req.params;
 
-    const product = await prisma.product.findUnique({
-      where: { slug },
+    const product = await prisma.product.findFirst({
+      where: { slug, synced: true },
       include: { variants: true },
     });
 

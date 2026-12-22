@@ -31,7 +31,16 @@ export const getAllOrders = async (req: Request, res: Response) => {
         guest: true,
       },
     });
-    res.status(200).json(orders);
+    const snapshots = await prisma.checkoutSnapshot.findMany({
+      where: { sessionId: { in: orders.flatMap(o => o.stripeSessionId ?? []) } },
+      select: { sessionId: true, state: true, printfulId: true },
+    });
+    const bySession = new Map(snapshots.map(s => [s.sessionId, { state: s.state, printfulId: s.printfulId }]));
+
+    res.status(200).json(orders.map(order => ({
+      ...order,
+      fulfillment: bySession.get(order.stripeSessionId) ?? null,
+    })));
   } catch (error) {
     console.error('Error fetching all orders:', error);
     res.status(500).json({ error: 'Failed to fetch orders' });

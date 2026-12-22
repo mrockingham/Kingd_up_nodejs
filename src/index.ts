@@ -13,6 +13,7 @@ import cartItemRoutes from './routes/cartItem.routes';
 import checkoutRoutes from './routes/checkout.routes';
 
 import { handleStripeWebhook, replayTestDraft } from './controllers/checkout.controller';
+import { getCheckoutMode, missingLiveSettings } from './utils/checkoutConfig';
 import contactRoutes from './routes/contact.route';
 
 
@@ -60,6 +61,10 @@ app.use('/contact', contactRoutes);
 
 
 app.listen(PORT, () => {
+  const mode = getCheckoutMode();
+  console.log(`Checkout mode: ${mode}`);
+  if (process.env.LIVE_CHECKOUT_ENABLED === 'true' && mode === 'off')
+    console.error('Live checkout is off. Missing or invalid:', missingLiveSettings().join(', '));
   replayTestDraft().catch(() => console.error('Sandbox draft verification pending'));
   seedEmptyCatalog().catch(() => console.error('Catalog initialization failed'));
   console.log(`Server listening on port ${PORT}`);

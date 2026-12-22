@@ -2,10 +2,10 @@ import { Request, Response, RequestHandler } from "express";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { PrismaClient } from "@prisma/client";
+import { JWT_SECRET } from "../utils/jwtSecret";
 import { AuthedRequest } from "../middleware/auth"; 
 
 const prisma = new PrismaClient();
-const JWT_SECRET = process.env.JWT_SECRET || "supersecret";
 
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

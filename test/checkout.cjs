@@ -10,7 +10,9 @@ const dbFile=path.resolve(__dirname,'../prisma/test.db');
 process.env.DATABASE_URL='file:'+dbFile;
 process.env.STRIPE_SECRET_KEY='sk_test_fixture';
 process.env.STRIPE_WEBHOOK_SECRET='whsec_fixture';
+process.env.JWT_SECRET='test-only-secret';
 process.env.PRINTFUL_API_KEY='fake';
+delete process.env.LIVE_CHECKOUT_ENABLED;delete process.env.STRIPE_LIVE_SECRET_KEY;
 process.env.PRINTFUL_BASE_URL='https://api.printful.com';
 delete process.env.PRINTFUL_DRAFT_TEST_ORDER_ID;
 const db=new PrismaClient();
@@ -30,6 +32,7 @@ axios.defaults.adapter=async cfg=>{
   throw Error('simulate lost response after draft creation');
 };
 const handler=require('../dist/controllers/checkout.controller');
+const {signGuestCart}=require('../dist/utils/cartAccess');
 function response(){return {code:200,status(n){this.code=n;return this},sendStatus(n){this.code=n},json(data){this.data=data}}}
 async function webhook(session,valid=true){
   const payload=JSON.stringify({id:'evt_fixture',type:'checkout.session.completed',livemode:false,data:{object:session}});
@@ -40,14 +43,15 @@ async function webhook(session,valid=true){
 }
 test('checkout from a frozen cart, signed retries and draft recovery',async t=>{
   t.after(()=>db.$disconnect());
-  const p=await db.product.create({data:{name:'Tee',slug:sid,printfulId:Date.now(),variants:{create:{
+  const p=await db.product.create({data:{name:'Tee',slug:sid,printfulId:Date.now(),synced:true,variants:{create:{
     printfulId:12,syncVariantId:Date.now(),name:'Red XL',sku:'r',size:'XL',color:'Red',retailPrice:'33.00',price:33,availabilityStatus:'active'
   }}},include:{variants:true}});
   const v=p.variants[0];expectedId=Number(v.syncVariantId);
   const cart=await db.cart.create({data:{}});
-  const req={body:{cartId:cart.id,price:1}};
+  const req={body:{cartId:cart.id,price:1},get:name=>name==='x-cart-token'?signGuestCart(cart.id):undefined};
   const empty=response();await handler.createCheckoutSession(req,empty);assert.equal(empty.code,400);
   const line=await db.cartItem.create({data:{cartId:cart.id,productId:p.id,variantId:v.id,quantity:2}});
+  const stranger=response();await handler.createCheckoutSession({...req,get:()=>undefined},stranger);assert.equal(stranger.code,404);
   const res=response();await handler.createCheckoutSession(req,res);
   assert.equal(res.code,200);assert.equal(params.line_items[0].price_data.unit_amount,3300);
   assert.equal(params.shipping_options[0].shipping_rate_data.fixed_amount.amount,500);
@@ -80,5 +84,5 @@ test('checkout from a frozen cart, signed retries and draft recovery',async t=>{
   assert.equal((await db.cartItem.findUnique({where:{id:line.id}})).quantity,3);
   assert.equal((await db.checkoutSnapshot.findUnique({where:{id}})).state,'DRAFT');
   delete process.env.PRINTFUL_DRAFT_TEST_ORDER_ID;
-  assert.deepEqual(await require('../dist/services/printful.services').submitDraft({}),{state:'SIMULATED'});
+  assert.deepEqual(await require('../dist/services/printful.services').submitOrder({}),{state:'SIMULATED'});
 });
