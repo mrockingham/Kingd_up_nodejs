@@ -1,0 +1,2 @@
+ALTER TABLE "Order" ADD COLUMN "shippingCost" DOUBLE PRECISION, ADD COLUMN "tax" DOUBLE PRECISION;
+ALTER TABLE "CheckoutSnapshot" ADD COLUMN "address" JSONB, ADD COLUMN "shippingMethod" TEXT;

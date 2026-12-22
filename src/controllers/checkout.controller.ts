@@ -2,15 +2,18 @@ import { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import Stripe from 'stripe';
 import { PrismaClient } from '@prisma/client';
-import { submitOrder } from '../services/printful.services';
+import { quoteShipping, submitOrder, UndeliverableError } from '../services/printful.services';
 import { canAccessCart } from '../utils/cartAccess';
+import { DeliveryAddress, parseDeliveryAddress } from '../utils/deliveryAddress';
 import {
-  autoConfirmPrintful, getCheckoutMode, liveStripe, shippingCents, stripeFor, testStripe
+  autoConfirmPrintful, getCheckoutMode, liveStripe, stripeFor, taxEnabled, testStripe
 } from '../utils/checkoutConfig';
 
 const db = new PrismaClient();
 // Snapshot states that need no more work. The others are OPEN, PAID, SENDING and RETRY.
 const FINISHED = ['SIMULATED','DRAFT','SUBMITTED','REFUNDED'];
+// Stripe's code for delivery charges, which many states don't tax.
+const SHIPPING_TAX_CODE = 'txcd_92010001';
 const sessionPrefix = (live: boolean) => live ? 'cs_live_' : 'cs_test_';
 type Line = {
   id: number; productId: number; variantId: number; quantity: number;
@@ -18,16 +21,18 @@ type Line = {
 };
 
 export function getCheckoutConfig(_req: Request, res: Response) {
-  const mode = getCheckoutMode();
-  res.json({mode, shippingCents: mode === 'off' ? null : shippingCents(mode)});
+  res.json({mode: getCheckoutMode()});
 }
 
 export async function createCheckoutSession(req: Request, res: Response) {
   const mode = getCheckoutMode();
   if (mode === 'off') { res.status(503).json({error: 'Checkout is not available right now.'}); return; }
-  const live = mode === 'live', stripe = stripeFor(live), shipping = shippingCents(mode);
+  const live = mode === 'live', stripe = stripeFor(live);
   const cartId = req.body?.cartId;
   if (!Number.isSafeInteger(cartId) || cartId < 1) { res.sendStatus(400); return; }
+  const parsed = parseDeliveryAddress(req.body?.address);
+  if ('error' in parsed) { res.status(400).json({error: parsed.error}); return; }
+  const {address} = parsed;
   try {
     const cart = await db.cart.findUnique({where:{id:cartId},include:{
       items:{include:{product:true,variant:true},orderBy:{id:'asc'}}
@@ -47,16 +52,31 @@ export async function createCheckoutSession(req: Request, res: Response) {
       image:i.variant.thumbnailUrl || ''
     }));
     const subtotal=lines.reduce((n,i)=>n+i.quantity*i.cents,0);
+    const {method:shippingMethod,cents:shipping}=await quoteShipping({
+      address1:address.line1,address2:address.line2,city:address.city,
+      state_code:address.state,country_code:address.country,zip:address.zip
+    },cart.items.map(i=>({variant_id:Number(i.variant.printfulId),quantity:i.quantity})));
     const id=randomUUID();
-    await db.checkoutSnapshot.create({data:{id,cartId,userId:cart.userId,lines,subtotal,shipping}});
+    await db.checkoutSnapshot.create({data:{
+      id,cartId,userId:cart.userId,lines,subtotal,shipping,shippingMethod,address
+    }});
+    // The quote and the tax depend on this address, so Stripe gets it as the customer's
+    // saved address and doesn't offer to change it.
+    const delivery={name:address.name,phone:address.phone,address:{line1:address.line1,line2:address.line2,
+      city:address.city,state:address.state,postal_code:address.zip,country:address.country}};
+    const customer=await stripe.customers.create(
+      {name:address.name,email:address.email,shipping:delivery},{idempotencyKey:'customer-'+id});
+    const tax=taxEnabled(live), exclusive=tax ? {tax_behavior:'exclusive' as const} : {};
     const site=(process.env.FRONTEND_URL || 'https://www.kingdup.com').replace(/\/$/,'');
     const session=await stripe.checkout.sessions.create({
       mode:'payment',payment_method_types:['card'],metadata:{snapshot:id},
-      line_items:lines.map(i=>({quantity:i.quantity,price_data:{currency:'usd',unit_amount:i.cents,
+      customer:customer.id,payment_intent_data:{shipping:delivery},
+      ...(tax ? {automatic_tax:{enabled:true}} : {}),
+      line_items:lines.map(i=>({quantity:i.quantity,price_data:{currency:'usd',unit_amount:i.cents,...exclusive,
         product_data:{name:i.name,description:i.description || undefined,
           images:i.image.startsWith('https://')?[i.image]:undefined}}})),
-      shipping_address_collection:{allowed_countries:['US','CA']},
-      shipping_options:[{shipping_rate_data:{type:'fixed_amount',display_name:live ? 'Standard shipping' : 'Standard (test rate)',
+      shipping_options:[{shipping_rate_data:{type:'fixed_amount',display_name:'Shipping',
+        ...exclusive,...(tax ? {tax_code:SHIPPING_TAX_CODE} : {}),
         fixed_amount:{currency:'usd',amount:shipping}}}],
       success_url:site+'/order-success?session_id={CHECKOUT_SESSION_ID}',
       cancel_url:site+'/', expires_at:Math.floor(Date.now()/1000)+3600
@@ -66,6 +86,9 @@ export async function createCheckoutSession(req: Request, res: Response) {
     await db.checkoutSnapshot.update({where:{id},data:{sessionId:session.id}});
     res.json({url:session.url});
   } catch (e) {
+    if (e instanceof UndeliverableError) {
+      res.status(422).json({error:"We can't ship to this address. Check it and try again."}); return;
+    }
     console.error('Checkout unavailable',e instanceof Stripe.errors.StripeError ? e.type : 'internal');
     res.status(502).json({error:'Unable to start checkout.'});
   }
@@ -77,12 +100,18 @@ export async function settle(s: Stripe.Checkout.Session) {
      s.payment_status!=='paid' || s.status!=='complete' || !s.metadata?.snapshot) return false;
   const id=s.metadata.snapshot;
   const snap=await db.checkoutSnapshot.findUnique({where:{id}});
-  if(!snap || snap.sessionId!==s.id || s.currency!=='usd' || s.amount_subtotal!==snap.subtotal ||
-    s.amount_total!==snap.subtotal+snap.shipping || s.shipping_cost?.amount_total!==snap.shipping)
+  const tax=s.total_details?.amount_tax ?? 0;
+  if(!snap || snap.sessionId!==s.id || s.currency!=='usd' || s.amount_subtotal!==snap.subtotal || tax<0 ||
+    s.amount_total!==snap.subtotal+snap.shipping+tax || s.shipping_cost?.amount_subtotal!==snap.shipping)
     throw new Error('Checkout mismatch');
   if(FINISHED.includes(snap.state)) return true;
-  const dest=s.collected_information?.shipping_details ?? (s as any).shipping_details;
-  const a=dest?.address, email=s.customer_details?.email;
+  // Checkouts started before the shop asked for the address have it on the Stripe session.
+  const saved=snap.address as DeliveryAddress | null;
+  const dest=saved ? {name:saved.name,address:{line1:saved.line1,line2:saved.line2,city:saved.city,
+    state:saved.state,postal_code:saved.zip,country:saved.country}}
+    : s.collected_information?.shipping_details ?? (s as any).shipping_details;
+  const a=dest?.address, email=saved?.email ?? s.customer_details?.email;
+  const phone=saved?.phone ?? s.customer_details?.phone ?? '';
   if(!dest?.name || !email || !a?.line1 || !a.city || !a.state || !a.postal_code ||
     !['US','CA'].includes(a.country)) throw new Error('Incomplete delivery details');
   const lines=snap.lines as Line[];
@@ -92,8 +121,9 @@ export async function settle(s: Stripe.Checkout.Session) {
     if(!claim.count) return;
     await tx.order.create({data:{
       stripeSessionId:s.id,status:live ? 'PAID' : 'TEST_PAID',total:s.amount_total/100,
+      shippingCost:snap.shipping/100,tax:tax/100,
       ...(snap.userId ? {user:{connect:{id:snap.userId}}} :
-        {guest:{create:{name:dest.name,email,phone:s.customer_details.phone || ''}}}),
+        {guest:{create:{name:dest.name,email,phone}}}),
       shipping:{create:{line1:a.line1,line2:a.line2,city:a.city,state:a.state,zip:a.postal_code,country:a.country}},
       orderItems:{createMany:{data:lines.map(i=>({productId:i.productId,variantId:i.variantId,
         quantity:i.quantity,price:i.cents/100}))}}
@@ -123,6 +153,7 @@ export async function settle(s: Stripe.Checkout.Session) {
     const testDraft=Boolean(matching && String(matching.id)===target && email==='kingdup-test@example.com');
     const result=await submitOrder({
       external_id:'ku'+id.replace(/-/g,'').slice(0,28),
+      ...(snap.shippingMethod ? {shipping:snap.shippingMethod} : {}),
       recipient:{name:dest.name,email,address1:a.line1,address2:a.line2 || undefined,
         city:a.city,state_code:a.state,country_code:a.country,zip:a.postal_code},
       items:lines.map(i=>({sync_variant_id:i.syncId,quantity:i.quantity}))

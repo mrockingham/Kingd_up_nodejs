@@ -19,9 +19,8 @@ Live checkout is off by default. To turn it on, set all of these:
 
 | Name | Value |
 | --- | --- |
-| `STRIPE_LIVE_SECRET_KEY` | The live secret key. A restricted key needs Checkout Sessions write and PaymentIntents and Charges read. |
+| `STRIPE_LIVE_SECRET_KEY` | The live secret key. A restricted key needs Customers and Checkout Sessions write and PaymentIntents and Charges read. |
 | `STRIPE_LIVE_WEBHOOK_SECRET` | The signing secret of a live endpoint for `checkout.session.completed` at `/stripe-webhook` |
-| `LIVE_SHIPPING_CENTS` | The flat shipping price in cents, such as `699` |
 | `LIVE_CHECKOUT_ENABLED` | `true` |
 
 If any value is missing, checkout turns off and the server log names what is missing. Setting `LIVE_CHECKOUT_ENABLED` back to `false` stops new live checkouts. Payments already taken are still processed, so leave the live key and webhook secret in place.
@@ -30,7 +29,13 @@ Each paid live order is created in Printful as a draft, and Printful charges not
 
 If Printful does not accept an order, Stripe retries the webhook, and an admin can retry it from the dashboard. An order that was fully refunded before it reached Printful is not sent. Refunds after that must be cancelled in Printful by hand.
 
-Sales tax is not calculated.
+## Shipping
+
+The shop asks for the delivery address before payment. The backend asks Printful what it charges to ship those items there, and the shopper pays exactly that, in test mode too. The address can't be changed on the Stripe page, because the price depends on it. Orders go to the United States and Canada.
+
+## Sales tax
+
+Stripe Tax calculates sales tax, and it is off by default. Set `STRIPE_LIVE_TAX_ENABLED` to `true` for live payments and `STRIPE_TAX_ENABLED` to `true` for the sandbox. Before turning either on, set the business address and default product tax code under Tax in that Stripe mode, and add a registration for each state where the business is registered. Stripe adds no tax in places without a registration. If Stripe Tax isn't set up, checkout fails while the setting is on.
 
 ## Tests
 
