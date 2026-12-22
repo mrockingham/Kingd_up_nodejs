@@ -10,9 +10,6 @@ export const liveStripe = /^(sk|rk)_live_/.test(liveKey) ? new Stripe(liveKey, o
 
 export const stripeFor = (live: boolean) => (live ? liveStripe : testStripe);
 
-const TEST_SHIPPING_CENTS = 500;
-const liveShipping = process.env.LIVE_SHIPPING_CENTS || '';
-
 export const printfulConfigured = () =>
   Boolean(process.env.PRINTFUL_API_KEY) &&
   /^https:\/\/api\.printful\.com\/?$/.test(process.env.PRINTFUL_BASE_URL || '');
@@ -24,7 +21,6 @@ export function missingLiveSettings(): string[] {
   return [
     !liveStripe && 'STRIPE_LIVE_SECRET_KEY',
     !process.env.STRIPE_LIVE_WEBHOOK_SECRET && 'STRIPE_LIVE_WEBHOOK_SECRET',
-    !/^\d{1,6}$/.test(liveShipping) && 'LIVE_SHIPPING_CENTS',
     !printfulConfigured() && 'PRINTFUL_API_KEY and PRINTFUL_BASE_URL',
   ].filter((name): name is string => Boolean(name));
 }
@@ -39,5 +35,7 @@ export function getCheckoutMode(): CheckoutMode {
   return testStripe ? 'test' : 'off';
 }
 
-export const shippingCents = (mode: CheckoutMode) =>
-  mode === 'live' ? Number(liveShipping) : TEST_SHIPPING_CENTS;
+// Stripe Tax has to be set up in Stripe first, separately for the sandbox and live.
+// Stripe then only adds tax where the store has a registration.
+export const taxEnabled = (live: boolean) =>
+  (live ? process.env.STRIPE_LIVE_TAX_ENABLED : process.env.STRIPE_TAX_ENABLED) === 'true';

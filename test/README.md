@@ -9,6 +9,6 @@ Run from the repo root after npm install. Use a disposable checkout because Pris
 
 ## Sandbox checkout
 
-This is the default. Subscribe the Stripe sandbox to checkout.session.completed at /stripe-webhook and use the matching STRIPE_WEBHOOK_SECRET. Default fulfillment is SIMULATED. For an explicitly approved sandbox draft, set PRINTFUL_DRAFT_TEST_ORDER_ID to one existing simulated test order number (digits only) using the fixture email kingdup-test@example.com. On startup the server checks Stripe again and verifies the draft by external ID and items. This requires Printful order read/write access. Clear the variable after verification. A sandbox payment is never confirmed in Printful. The shipping rate is a $5 test fixture.
+This is the default. Subscribe the Stripe sandbox to checkout.session.completed at /stripe-webhook and use the matching STRIPE_WEBHOOK_SECRET. Default fulfillment is SIMULATED. For an explicitly approved sandbox draft, set PRINTFUL_DRAFT_TEST_ORDER_ID to one existing simulated test order number (digits only) using the fixture email kingdup-test@example.com. On startup the server checks Stripe again and verifies the draft by external ID and items. This requires Printful order read/write access. Clear the variable after verification. A sandbox payment is never confirmed in Printful. Shipping is a real Printful quote.
 
 See the root README for live checkout.

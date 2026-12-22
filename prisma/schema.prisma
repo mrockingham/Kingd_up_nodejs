@@ -28,6 +28,8 @@ model Order {
   shipping   ShippingAddress? @relation(fields: [shippingId], references: [id])
   stripeSessionId String?     @unique
   total      Float
+  shippingCost Float? // Null on orders from before Printful shipping quotes
+  tax        Float?
   status     String           @default("pending")
   createdAt  DateTime         @default(now())
   orderItems OrderItem[]
@@ -130,6 +132,8 @@ model CheckoutSnapshot {
   lines Json
   subtotal Int
   shipping Int
+  shippingMethod String?
+  address Json?
   state String @default("OPEN")
   printfulId String?
   createdAt DateTime @default(now())

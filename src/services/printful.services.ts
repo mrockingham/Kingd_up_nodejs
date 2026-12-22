@@ -19,9 +19,36 @@ const printful = axios.create({
 
 type Draft = {
   external_id:string;
+  shipping?:string;
   recipient:Record<string,string>;
   items:{sync_variant_id:number;quantity:number}[];
 };
+
+export class UndeliverableError extends Error {}
+
+type QuoteItem = {variant_id:number;quantity:number};
+type QuoteRecipient = {address1:string;address2?:string;city:string;state_code:string;country_code:string;zip:string};
+
+// What Printful charges to ship these items to this address, in US cents. Read-only.
+export async function quoteShipping(recipient:QuoteRecipient, items:QuoteItem[]) {
+  let rates:any;
+  try {
+    rates=(await printful.post('/shipping/rates',{recipient,items,currency:'USD'})).data?.result;
+  } catch (error) {
+    const status=axios.isAxiosError(error) ? error.response?.status : undefined;
+    console.warn('Printful shipping quote failed',status || 'network');
+    // Printful answers these when it can't ship to the address.
+    if(status===400 || status===404 || status===422) throw new UndeliverableError();
+    throw new Error('Shipping quote failed');
+  }
+  const usable=(Array.isArray(rates) ? rates : [])
+    .map(r=>({method:String(r.id),cents:Math.round(Number(r.rate)*100),currency:r.currency}))
+    .filter(r=>r.currency==='USD' && Number.isSafeInteger(r.cents) && r.cents>=0);
+  if(!usable.length) throw new UndeliverableError();
+  const {method,cents}=usable.find(r=>r.method==='STANDARD')
+    ?? usable.reduce((best,r)=>r.cents<best.cents ? r : best);
+  return {method,cents};
+}
 
 export type SubmitMode = 'simulate' | 'test-draft' | 'live-draft' | 'live-confirm';
 

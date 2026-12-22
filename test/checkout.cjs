@@ -19,11 +19,13 @@ const db=new PrismaClient();
 let expectedId,params,paid,draft,posts=0;
 const sid='cs_test_'+randomUUID().replaceAll('-','');
 const sdk=new Stripe('sk_test_fixture');
+sdk.customers.create=async()=>({id:'cus_1'});
 sdk.checkout.sessions.create=async p=>{params=p;return {id:sid,livemode:false,url:'https://checkout.stripe.com/test'}};
 sdk.checkout.sessions.retrieve=async id=>{assert.equal(id,sid);return paid};
 require.cache[require.resolve('stripe')].exports=class extends Stripe { constructor(){return sdk} };
 axios.defaults.adapter=async cfg=>{
   if(cfg.method==='get')return {status:draft?200:404,data:{result:draft}};
+  if(cfg.url==='/shipping/rates')return {status:200,data:{result:[{id:'STANDARD',rate:'5.00',currency:'USD'}]}};
   assert.equal(cfg.method,'post');assert.equal(cfg.url,'/orders');assert.equal(cfg.params.confirm,0);
   posts++;
   const body=JSON.parse(cfg.data);
@@ -48,7 +50,8 @@ test('checkout from a frozen cart, signed retries and draft recovery',async t=>{
   }}},include:{variants:true}});
   const v=p.variants[0];expectedId=Number(v.syncVariantId);
   const cart=await db.cart.create({data:{}});
-  const req={body:{cartId:cart.id,price:1},get:name=>name==='x-cart-token'?signGuestCart(cart.id):undefined};
+  const address={name:'Test Only',email:'kingdup-test@example.com',line1:'123 Test',city:'Portland',state:'OR',zip:'97201',country:'US'};
+  const req={body:{cartId:cart.id,price:1,address},get:name=>name==='x-cart-token'?signGuestCart(cart.id):undefined};
   const empty=response();await handler.createCheckoutSession(req,empty);assert.equal(empty.code,400);
   const line=await db.cartItem.create({data:{cartId:cart.id,productId:p.id,variantId:v.id,quantity:2}});
   const stranger=response();await handler.createCheckoutSession({...req,get:()=>undefined},stranger);assert.equal(stranger.code,404);
@@ -58,7 +61,7 @@ test('checkout from a frozen cart, signed retries and draft recovery',async t=>{
   const id=params.metadata.snapshot;
   await db.cartItem.update({where:{id:line.id},data:{quantity:3}});
   paid={id:sid,metadata:{snapshot:id},livemode:false,status:'complete',mode:'payment',payment_status:'paid',
-    currency:'usd',amount_subtotal:6600,amount_total:7100,shipping_cost:{amount_total:500},
+    currency:'usd',amount_subtotal:6600,amount_total:7100,shipping_cost:{amount_subtotal:500,amount_total:500},
     customer_details:{email:'kingdup-test@example.com'},collected_information:{shipping_details:{
       name:'Test Only',address:{line1:'123 Test',city:'Portland',state:'OR',country:'US',postal_code:'97201'}
     }}};
@@ -66,7 +69,6 @@ test('checkout from a frozen cart, signed retries and draft recovery',async t=>{
   assert.equal(await handler.settle({...paid,livemode:true}),false);
   assert.equal(await handler.settle({...paid,payment_status:'unpaid'}),false);
   await assert.rejects(handler.settle({...paid,amount_total:100}));
-  await assert.rejects(handler.settle({...paid,collected_information:null}));
   const where={stripeSessionId:sid};
   assert.equal(await db.order.count({where}),0);
   assert.equal(await webhook(paid),200);
