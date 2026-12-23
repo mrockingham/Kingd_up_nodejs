@@ -11,6 +11,8 @@ import productRoutes from './routes/product.routes';
 import cartRoutes from './routes/cart.routes';
 import cartItemRoutes from './routes/cartItem.routes';
 import checkoutRoutes from './routes/checkout.routes';
+import { handlePrintfulWebhook } from './controllers/shipping.controller';
+import { startOrderEmails } from './services/orderEmails.services';
 
 import { handleStripeWebhook, replayTestDraft } from './controllers/checkout.controller';
 import { getCheckoutMode, missingLiveSettings } from './utils/checkoutConfig';
@@ -44,6 +46,8 @@ app.use(cors(
 ));
 app.use(express.json());
 
+app.post('/printful-webhook', handlePrintfulWebhook);
+
 
 app.get("/ping", (req, res) =>{
   res.send(  "pong" );
@@ -66,6 +70,7 @@ app.listen(PORT, () => {
   if (process.env.LIVE_CHECKOUT_ENABLED === 'true' && mode === 'off')
     console.error('Live checkout is off. Missing or invalid:', missingLiveSettings().join(', '));
   replayTestDraft().catch(() => console.error('Sandbox draft verification pending'));
+  startOrderEmails();
   seedEmptyCatalog().catch(() => console.error('Catalog initialization failed'));
   console.log(`Server listening on port ${PORT}`);
 });

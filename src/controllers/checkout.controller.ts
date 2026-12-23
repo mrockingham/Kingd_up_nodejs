@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import Stripe from 'stripe';
 import { PrismaClient } from '@prisma/client';
 import { quoteShipping, submitOrder, UndeliverableError } from '../services/printful.services';
+import { sendPendingEmails } from '../services/orderEmails.services';
 import { canAccessCart } from '../utils/cartAccess';
 import { DeliveryAddress, parseDeliveryAddress } from '../utils/deliveryAddress';
 import {
@@ -205,6 +206,8 @@ export async function handleStripeWebhook(req:Request,res:Response) {
     res.sendStatus(200);
   }
   catch {console.error('Checkout processing pending',event.id);res.sendStatus(503);}
+  // The payment can be recorded even when Printful is pending. Email never affects the answer to Stripe.
+  void sendPendingEmails();
 }
 
 // Verify the session with Stripe on return as well as via the signed webhook.

@@ -7,6 +7,7 @@ import {
   syncPrintfulHandler,
 } from "../controllers/admin.controller";
 import { retryFulfillment } from "../controllers/checkout.controller";
+import { shippingUpdatesStatus, syncOrderShipping, turnOnShippingUpdates } from "../controllers/shipping.controller";
 import { printfulGarment, printfulStatus } from "../controllers/printfulCatalog.controller";
 
 const router = Router();
@@ -21,6 +22,15 @@ router.put("/orders/:orderId", updateOrderStatus);
 
 // POST /api/admin/orders/:orderId/retry-fulfillment - Send a paid order to Printful again
 router.post("/orders/:orderId/retry-fulfillment", retryFulfillment);
+
+// POST /api/admin/orders/:orderId/sync-shipping - Ask Printful what has shipped for this order
+router.post("/orders/:orderId/sync-shipping", syncOrderShipping);
+
+// GET /api/admin/shipping-updates - Whether Printful tells the store about shipments, and whether emails are on
+router.get("/shipping-updates", shippingUpdatesStatus);
+
+// POST /api/admin/shipping-updates - Point Printful's webhook at this server
+router.post("/shipping-updates", turnOnShippingUpdates);
 
 // --- Other Admin Routes ---
 

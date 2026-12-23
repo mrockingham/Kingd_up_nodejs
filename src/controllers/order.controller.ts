@@ -13,6 +13,7 @@ export const getOrderBySessionId = async (req: Request, res: Response) => {
       where: { stripeSessionId: sessionId },
       include: {
         shipping: true,
+        shipments: { orderBy: { id: 'asc' } },
           orderItems: {  
           include: {
             product: true,
@@ -58,6 +59,7 @@ export const getOrderById = async (req: Request, res: Response): Promise<void> =
       // 4. Include all the data your front-end page needs
       include: {
         shipping: true,
+        shipments: { orderBy: { id: 'asc' } },
         orderItems: {
           include: {
             product: true,
@@ -98,6 +100,7 @@ export const getMyOrders = async (req: Request, res: Response): Promise<void> =>
       orderBy: { createdAt: 'desc' },
       include: {
         shipping: true,
+        shipments: { orderBy: { id: 'asc' } },
         orderItems: {
           include: {
             product: true,
@@ -129,6 +132,7 @@ export const getOrderByLookup = async (req: Request, res: Response): Promise<voi
       include: {
         guest: true,
         shipping: true,
+        shipments: { orderBy: { id: 'asc' } },
         orderItems: {
           include: {
             product: true,

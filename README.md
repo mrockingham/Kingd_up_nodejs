@@ -12,6 +12,8 @@ Backend for the King'd Up store: Express, Prisma and Postgres, with Stripe Check
 | `PRINTFUL_API_KEY`, `PRINTFUL_BASE_URL` | Catalog sync and orders. The base URL is https://api.printful.com |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Test checkout. Only a test key is accepted here. |
 | `EMAIL_USER`, `EMAIL_PASS` | Contact form |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Order emails. Both are needed, and no order email is sent without them. `EMAIL_FROM` looks like `King'd Up <orders@kingdup.com>` and its domain must be verified in Resend. |
+| `EMAIL_REPLY_TO` | Optional. Where replies to order emails go. |
 
 ## Live checkout
 
@@ -32,6 +34,18 @@ If Printful does not accept an order, Stripe retries the webhook, and an admin c
 ## Shipping
 
 The shop asks for the delivery address before payment. The backend asks Printful what it charges to ship those items there, and the shopper pays exactly that, in test mode too. The address can't be changed on the Stripe page, because the price depends on it. Orders go to the United States and Canada.
+
+## Shipping updates
+
+When Printful ships a package it calls `/printful-webhook`. The store then marks the order `SHIPPED`, or `PARTIALLY_SHIPPED` while other packages are still to come, and shows the tracking link on the order. To turn this on, open the admin orders page and press "Turn on shipping updates". The Printful key needs the webhooks permission for that and order read access for the updates. Printful allows one webhook address per store, so this replaces any other.
+
+Printful doesn't sign these calls. The server only uses one as a hint, and reads the order from Printful with its own key before changing anything. If that fails, Printful tries again for about 23 hours. After that, "Check shipping" on the order does the same by hand.
+
+The address comes from `RENDER_EXTERNAL_URL`, which Render sets by itself.
+
+## Order emails
+
+Customers get one email when the order is paid and one for each package, sent through [Resend](https://resend.com) over HTTPS, because Render's free plan blocks SMTP. An email that fails is tried again every 15 minutes while the server is running, for up to three days. Emails for test payments go out only for orders placed while signed in as an admin.
 
 ## Sales tax
 
