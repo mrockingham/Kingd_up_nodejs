@@ -2,7 +2,8 @@ import { Request, Response } from 'express';
 import axios from 'axios';
 import { PrismaClient } from '@prisma/client';
 import { enableShippingUpdates, getShippingUpdates, syncShipments } from '../services/shipping.services';
-import { emailsEnabled, sendPendingEmails } from '../services/orderEmails.services';
+import { emailsEnabled } from '../services/email.services';
+import { sendPendingEmails } from '../services/orderEmails.services';
 
 const prisma = new PrismaClient();
 
