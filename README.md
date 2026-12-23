@@ -40,3 +40,10 @@ Stripe Tax calculates sales tax, and it is off by default. Set `STRIPE_LIVE_TAX_
 ## Tests
 
 See [test/README.md](test/README.md).
+
+## Design studio
+
+The studio reads two admin-only routes. Both only read from Printful, and neither returns the key.
+
+- `GET /api/admin/printful/status` gives the stores the key can see, their type, and whether the key may create products. A value is null when Printful doesn't say. Listing stores needs the key's `stores_list` permission and creating products needs `sync_products`. Printful only accepts new products through its API in stores of type `native` (Manual orders / API).
+- `GET /api/admin/printful/garments/:key` (`tee`, `hoodie` or `sweatpants`) gives a blank's colors, sizes, costs, print areas and garment pictures. It is kept in memory for an hour.

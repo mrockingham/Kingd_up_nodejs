@@ -1,0 +1,110 @@
+// The design studio's read-only Printful routes, with Printful replaced by a stand-in.
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const axios=require('axios');
+const express=require('express');
+const jwt=require('jsonwebtoken');
+const {PrismaClient}=require('@prisma/client');
+Object.assign(process.env,{DATABASE_URL:'file:'+path.resolve(__dirname,'../prisma/test.db'),
+  JWT_SECRET:'test-only-secret',PRINTFUL_API_KEY:'secret-printful-key',PRINTFUL_BASE_URL:'https://api.printful.com'});
+
+const variant=(id,color,size,price)=>({id,color,size,price,color_code:color==='Black'?'#0b0b0b':'#ffffff',in_stock:size!=='S'});
+const template=(id,extra={})=>({template_id:id,image_url:`https://files.cdn.printful.com/${id}.png`,background_url:null,
+  background_color:'#0b0b0b',printfile_id:1,template_width:1000,template_height:1000,print_area_width:299,
+  print_area_height:399,print_area_top:228,print_area_left:350,is_template_on_front:true,...extra});
+const hoodie={
+  '/products/146':{product:{title:'Hoodie',files:[{type:'default',additional_price:null},{type:'back',additional_price:'5.95'},
+      {type:'front_dtf',additional_price:'5.95'},{type:'mockup',additional_price:null}]},
+    variants:[variant(1,'Black','S','21.00'),variant(2,'Black','M','22.63'),variant(3,'White','M','22.63'),variant(9,'Neon','M','1.00')]},
+  '/mockup-generator/printfiles/146':{available_placements:{front:'Front print',back:'Back print',label_outside:'Label'},
+    printfiles:[{printfile_id:1,width:1800,height:2400,dpi:150},{printfile_id:2,width:1500,height:2000,dpi:150}],
+    variant_printfiles:[{variant_id:1,placements:{front:2,back:1}},{variant_id:2,placements:{front:1,back:1,label_outside:7}},
+      {variant_id:3,placements:{front:1,back:1}}]},
+  '/mockup-generator/templates/146':{min_dpi:75,variant_mapping:[
+      {variant_id:2,templates:[{placement:'front',template_id:10},{placement:'back',template_id:11},{placement:'label_outside',template_id:12}]},
+      {variant_id:3,templates:[{placement:'front',template_id:13}]}],
+    templates:[template(10),template(11),template(12),template(13,{background_color:0xffffff}),template(99)]},
+};
+let answers={},calls=[];
+axios.defaults.adapter=async cfg=>{
+  assert.equal(cfg.method,'get','the studio must never write to Printful');
+  assert.equal(cfg.baseURL,'https://api.printful.com');
+  calls.push(cfg.url);
+  const answer=answers[cfg.url];
+  if(!answer||typeof answer==='number') throw new axios.AxiosError('failed','ERR',cfg,{},answer&&{status:answer});
+  return {status:200,data:{code:200,result:answer}};
+};
+const db=new PrismaClient();
+const app=express();app.use('/api/admin',require('../dist/routes/admin.routes').default);
+
+test('printful catalog',async t=>{
+  const server=app.listen(0);
+  const logged=[];
+  t.mock.method(console,'error',(...args)=>logged.push(args));
+  t.after(async()=>{server.close();await db.$disconnect()});
+  const stamp=Date.now();
+  const user=(name,isAdmin)=>db.user.create({data:{email:`${name}${stamp}@example.com`,name,passwordHash:'x',isAdmin}});
+  const [boss,shopper]=[await user('boss',true),await user('shopper',false)];
+  const call=async(url,who=boss)=>{
+    const r=await fetch(`http://127.0.0.1:${server.address().port}/api/admin/printful${url}`,
+      {headers:who?{authorization:'Bearer '+jwt.sign({userId:who.id},'test-only-secret')}:{}});
+    const text=await r.text();
+    assert.ok(!text.includes('secret-printful-key'));
+    return {code:r.status,data:JSON.parse(text)};
+  };
+  const stores=[{id:5,name:'Kingdup',type:'native',secret:'x'}];
+  const scopes=(...names)=>({scopes:names.map(scope=>({scope,display_name:scope}))});
+
+  await t.test('only admins get in, and nobody else reaches Printful',async()=>{
+    for(const url of ['/status','/garments/hoodie']){
+      assert.equal((await call(url,null)).code,401);
+      assert.equal((await call(url,shopper)).code,403);
+    }
+    assert.deepEqual(calls,[]);
+  });
+  await t.test('reports the store type and what the key may do',async()=>{
+    answers={'/stores':stores,'/oauth/scopes':scopes('orders','sync_products')};
+    assert.deepEqual((await call('/status')).data,{configured:true,keyAccepted:true,
+      stores:[{id:5,name:'Kingdup',type:'native'}],canWriteProducts:true});
+    answers['/oauth/scopes']=scopes('sync_products/read');
+    assert.equal((await call('/status')).data.canWriteProducts,false);
+  });
+  await t.test('says unknown instead of guessing',async()=>{
+    answers={'/stores':403,'/oauth/scopes':scopes('sync_products')};
+    assert.deepEqual((await call('/status')).data,{configured:true,keyAccepted:true,stores:null,canWriteProducts:true});
+    answers={'/stores':401,'/oauth/scopes':401};
+    assert.deepEqual((await call('/status')).data,{configured:true,keyAccepted:false,stores:null,canWriteProducts:null});
+    answers={};
+    assert.deepEqual((await call('/status')).data,{configured:true,keyAccepted:null,stores:null,canWriteProducts:null});
+  });
+  await t.test('a failed garment is reported without the key, and tried again next time',async()=>{
+    answers={...hoodie,'/mockup-generator/templates/146':429};
+    assert.equal((await call('/garments/hoodie')).code,502);
+    assert.match(logged.flat().join(' '),/templates\/146 429/);
+    assert.ok(!require('node:util').inspect(logged,{depth:9}).includes('secret-printful-key'));
+  });
+  await t.test('combines the three Printful answers into one garment, once',async()=>{
+    answers=hoodie;calls=[];
+    const [{code,data}]=await Promise.all([call('/garments/hoodie'),call('/garments/hoodie')]);
+    assert.equal(code,200);assert.equal(calls.length,3,'the second request shares the first answer');
+    assert.deepEqual(data.placements,[
+      {id:'front',title:'Front print',additionalPrice:0,printFile:{width:1800,height:2400,dpi:150},variesBySize:true},
+      {id:'back',title:'Back print',additionalPrice:5.95,printFile:{width:1800,height:2400,dpi:150},variesBySize:false}]);
+    assert.deepEqual(data.colors.map(c=>[c.name,c.code,c.sizes.length,c.templates]),
+      [['Black','#0b0b0b',2,{front:10,back:11}],['White','#ffffff',1,{front:13}]]);
+    assert.deepEqual(data.colors[0].sizes[0],{size:'S',variantId:1,price:21,inStock:false});
+    assert.deepEqual(Object.keys(data.templates),['10','11','13']);
+    assert.equal(data.templates[13].backgroundColor,'#ffffff');
+    assert.deepEqual(data.templates[10].printArea,{x:350,y:228,width:299,height:399});
+  });
+  await t.test('only offers the listed garments',async()=>{
+    for(const key of ['mug','71','constructor']) assert.equal((await call('/garments/'+key)).code,404);
+  });
+  await t.test('says so when Printful is not set up',async()=>{
+    process.env.PRINTFUL_API_KEY='';calls=[];
+    assert.equal((await call('/status')).data.configured,false);
+    assert.equal((await call('/garments/tee')).code,503);
+    assert.deepEqual(calls,[]);
+  });
+});
