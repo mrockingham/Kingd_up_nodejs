@@ -32,7 +32,27 @@ model Order {
   tax        Float?
   status     String           @default("pending")
   createdAt  DateTime         @default(now())
+  confirmationSentAt DateTime?
   orderItems OrderItem[]
+  shipments  Shipment[]
+}
+
+// A package Printful has sent. An order can ship in several.
+model Shipment {
+  id             Int       @id @default(autoincrement())
+  orderId        Int
+  order          Order     @relation(fields: [orderId], references: [id])
+  printfulId     String    @unique
+  carrier        String?
+  service        String?
+  trackingNumber String?
+  trackingUrl    String?
+  shippedAt      DateTime?
+  reshipment     Boolean   @default(false)
+  emailSentAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([orderId])
 }
 
 model OrderItem {
