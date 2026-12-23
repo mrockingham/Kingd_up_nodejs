@@ -7,6 +7,7 @@ import {
   syncPrintfulHandler,
 } from "../controllers/admin.controller";
 import { retryFulfillment } from "../controllers/checkout.controller";
+import { printfulGarment, printfulStatus } from "../controllers/printfulCatalog.controller";
 
 const router = Router();
 router.use(authenticate, isAdmin);
@@ -25,5 +26,11 @@ router.post("/orders/:orderId/retry-fulfillment", retryFulfillment);
 
 // POST /api/admin/sync-printful - Your existing sync function
 router.post("/sync-printful", syncPrintfulHandler);
+
+// GET /api/admin/printful/status - Store type and what the Printful key may do (read-only)
+router.get("/printful/status", printfulStatus);
+
+// GET /api/admin/printful/garments/:key - A blank's colors, costs and print areas (read-only)
+router.get("/printful/garments/:key", printfulGarment);
 
 export default router;
