@@ -11,8 +11,7 @@ Backend for the King'd Up store: Express, Prisma and Postgres, with Stripe Check
 | `FRONTEND_URL` | Where Stripe returns shoppers. Defaults to https://www.kingdup.com |
 | `PRINTFUL_API_KEY`, `PRINTFUL_BASE_URL` | Catalog sync and orders. The base URL is https://api.printful.com |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Test checkout. Only a test key is accepted here. |
-| `EMAIL_USER`, `EMAIL_PASS` | Contact form |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Order emails. Both are needed, and no order email is sent without them. `EMAIL_FROM` looks like `King'd Up <orders@kingdup.com>` and its domain must be verified in Resend. |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Order emails and the contact form. Both are needed, and no email is sent without them. `EMAIL_FROM` looks like `King'd Up <orders@kingdup.com>` and its domain must be verified in Resend. |
 | `EMAIL_REPLY_TO` | Optional. Where replies to order emails go. |
 
 ## Live checkout
@@ -46,6 +45,10 @@ The address comes from `RENDER_EXTERNAL_URL`, which Render sets by itself.
 ## Order emails
 
 Customers get one email when the order is paid and one for each package, sent through [Resend](https://resend.com) over HTTPS, because Render's free plan blocks SMTP. An email that fails is tried again every 15 minutes while the server is running, for up to three days. Emails for test payments go out only for orders placed while signed in as an admin.
+
+## Contact form
+
+Messages go to the address in `src/controllers/contact.controller.ts`, and replying to one answers the customer. The form sends at most 40 messages a day, so spam can't use up the daily limit it shares with order emails.
 
 ## Sales tax
 

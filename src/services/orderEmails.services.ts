@@ -1,14 +1,12 @@
-import axios from 'axios';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { DeliveryAddress } from '../utils/deliveryAddress';
+import { emailFailure, emailsEnabled, sendEmail } from './email.services';
 
 const prisma = new PrismaClient();
 
 const RETRY_EVERY_MS = 15 * 60 * 1000;
 // Older orders are left alone, so turning emails on doesn't write to past customers.
 const GIVE_UP_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
-
-export const emailsEnabled = () => Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 
 const details = {
   user: true,
@@ -18,7 +16,7 @@ const details = {
 } satisfies Prisma.OrderInclude;
 type OrderDetails = Prisma.OrderGetPayload<{ include: typeof details }>;
 type ShipmentDetails = Prisma.ShipmentGetPayload<{ include: { order: { include: typeof details } } }>;
-type Email = { subject: string; html: string; text: string };
+type Content = { subject: string; html: string; text: string };
 
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -36,7 +34,7 @@ function orderLink(order: OrderDetails) {
 type Block = string | { label: string; href: string };
 
 // The plain text version comes from the same blocks, so the two can't differ.
-function render(heading: string, blocks: Block[]): Pick<Email, 'html' | 'text'> {
+function render(heading: string, blocks: Block[]): Pick<Content, 'html' | 'text'> {
   const html = blocks.map((block) => typeof block === 'string'
     ? `<p style="margin:0 0 16px">${escapeHtml(block).replace(/\n/g, '<br>')}</p>`
     : `<p style="margin:0 0 24px"><a href="${escapeHtml(block.href)}" style="display:inline-block;padding:12px 20px;`
@@ -52,7 +50,7 @@ function render(heading: string, blocks: Block[]): Pick<Email, 'html' | 'text'> 
 
 const testNote = 'This is a test order. No real payment was taken and nothing will ship.';
 
-export function confirmationEmail(order: OrderDetails): Email {
+export function confirmationEmail(order: OrderDetails): Content {
   const items = order.orderItems.map((item) => {
     const options = [item.variant?.color, item.variant?.size].filter(Boolean).join(' / ');
     return `${item.quantity} × ${item.product.name}${options ? ` (${options})` : ''}  ${money(item.price * item.quantity)}`;
@@ -76,7 +74,7 @@ export function confirmationEmail(order: OrderDetails): Email {
   };
 }
 
-export function shippedEmail(shipment: ShipmentDetails): Email {
+export function shippedEmail(shipment: ShipmentDetails): Content {
   const { order } = shipment;
   const carrier = [shipment.carrier, shipment.trackingNumber].filter(Boolean).join(' ');
   return {
@@ -101,26 +99,11 @@ async function recipient(order: OrderDetails) {
   return address?.email ?? order.guest?.email ?? order.user?.email ?? null;
 }
 
-async function send(to: string, email: Email, key: string) {
-  await axios.post('https://api.resend.com/emails', {
-    from: process.env.EMAIL_FROM,
-    to: [to],
-    ...(process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {}),
-    ...email,
-  }, {
-    timeout: 20000,
-    // Resend ignores a repeat of the same key, in case the server stops before saving that it was sent.
-    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Idempotency-Key': key },
-  });
-}
-
 async function attempt(label: string, work: () => Promise<unknown>) {
   try {
     await work();
   } catch (error) {
-    // Never log the whole error. It holds the key and the customer's address.
-    const reason = axios.isAxiosError(error) ? error.response?.status ?? error.code : 'internal';
-    console.error('Order email failed', label, reason);
+    console.error('Order email failed', label, emailFailure(error));
   }
 }
 
@@ -140,7 +123,7 @@ async function sendAll() {
     await attempt(`confirmation ${order.id}`, async () => {
       const to = await recipient(order);
       if (!to) return;
-      await send(to, confirmationEmail(order), `kingdup-order-${order.id}`);
+      await sendEmail({ to, ...confirmationEmail(order) }, `kingdup-order-${order.id}`);
       await prisma.order.update({ where: { id: order.id }, data: { confirmationSentAt: new Date() } });
     });
   }
@@ -154,7 +137,7 @@ async function sendAll() {
     await attempt(`shipment ${shipment.id}`, async () => {
       const to = await recipient(shipment.order);
       if (!to) return;
-      await send(to, shippedEmail(shipment), `kingdup-shipment-${shipment.id}`);
+      await sendEmail({ to, ...shippedEmail(shipment) }, `kingdup-shipment-${shipment.id}`);
       await prisma.shipment.update({ where: { id: shipment.id }, data: { emailSentAt: new Date() } });
     });
   }
