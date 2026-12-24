@@ -40,7 +40,7 @@ export async function createCheckoutSession(req: Request, res: Response) {
     }});
     if (cart && !canAccessCart(req, cart)) { res.sendStatus(404); return; }
     if (!cart?.items.length || cart.items.length > 100 || cart.items.some(i =>
-      !i.variant || !i.product.synced || i.variant.productId !== i.productId || !i.variant.syncVariantId ||
+      !i.variant || !i.product.synced || i.product.hidden || i.variant.productId !== i.productId || !i.variant.syncVariantId ||
       !Number.isSafeInteger(Number(i.variant.syncVariantId)) || i.quantity < 1 || i.quantity > 99 ||
       !Number.isFinite(i.variant.price) || i.variant.price < 0.01 ||
       ['out_of_stock','temporary_out_of_stock','discontinued'].includes(i.variant.availabilityStatus))) {

@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { safeJsonResponse } from '../utils/safeJsonResponse';
+import { FOR_SALE } from '../utils/catalog';
 
 const prisma = new PrismaClient();
 
@@ -12,7 +13,8 @@ export const getAllProducts = async (req: Request, res: Response) => {
       q,
       color,
       size,
-      category,
+      type,
+      collection,
       sort = 'createdAt_desc', // default sort
     } = req.query;
 
@@ -20,8 +22,7 @@ export const getAllProducts = async (req: Request, res: Response) => {
     const pageSize = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 10));
     const skip = (pageNumber - 1) * pageSize;
 
-    // synced is false once a product is no longer in the Printful store.
-    const filters: any = { synced: true };
+    const filters: any = { ...FOR_SALE };
 
     if (q) {
       filters.name = {
@@ -30,8 +31,12 @@ export const getAllProducts = async (req: Request, res: Response) => {
       };
     }
 
-    if (category) {
-      filters.category = category;
+    if (type) {
+      filters.type = type;
+    }
+
+    if (collection) {
+      filters.collection = collection;
     }
 
     if (color || size) {
@@ -85,7 +90,7 @@ export const getProductById = async (req: Request, res: Response): Promise<void>
 
   try {
     const product = await prisma.product.findFirst({
-      where: { id, synced: true },
+      where: { id, ...FOR_SALE },
       include: { variants: true },
     });
 
@@ -106,7 +111,7 @@ export const getProductBySlug = async (req: Request, res: Response): Promise<voi
     const { slug } = req.params;
 
     const product = await prisma.product.findFirst({
-      where: { slug, synced: true },
+      where: { slug, ...FOR_SALE },
       include: { variants: true },
     });
 

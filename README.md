@@ -42,6 +42,14 @@ Printful doesn't sign these calls. The server only uses one as a hint, and reads
 
 The address comes from `RENDER_EXTERNAL_URL`, which Render sets by itself.
 
+## Products
+
+Products come from Printful. `POST /api/admin/sync-printful` (the "Import from Printful" button on `/admin/products`) copies names, prices, sizes and pictures. It also fills in the clothing type when a product has none.
+
+The type, collection, description and visibility belong to the store, and the import never overwrites them. New products arrive hidden. Hidden products can't be opened, added to a bag or paid for. The allowed types and collections are in `src/utils/catalog.ts`. The frontend has a matching list of each.
+
+`GET /products` accepts `type` and `collection`.
+
 ## Order emails
 
 Customers get one email when the order is paid and one for each package, sent through [Resend](https://resend.com) over HTTPS, because Render's free plan blocks SMTP. An email that fails is tried again every 15 minutes while the server is running, for up to three days. Emails for test payments go out only for orders placed while signed in as an admin.

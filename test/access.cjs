@@ -32,7 +32,7 @@ test('access',async t=>{
   };
   const base=Date.now()*10;catalog=[base,base+5];
   const {syncPrintfulProducts}=require('../dist/services/printful.services');
-  await syncPrintfulProducts();
+  await syncPrintfulProducts({hideNew:false});
   const [a,b]=await Promise.all(catalog.map(printfulId=>db.product.findUnique({where:{printfulId},include:{variants:true}})));
   const user=n=>db.user.create({data:{email:`${n}${base}@example.com`,name:n,passwordHash:'x'}});
   const [ann,bob]=[await user('ann'),await user('bob')];

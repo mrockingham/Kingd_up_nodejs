@@ -2,6 +2,7 @@ import axios from 'axios';
 import { PrismaClient } from '@prisma/client';
 import slugify from 'slugify';
 import { printfulConfigured } from '../utils/checkoutConfig';
+import { clothingTypeOf } from '../utils/catalog';
 
 
 const prisma = new PrismaClient();
@@ -109,7 +110,8 @@ export async function submitOrder(body:Draft, mode:SubmitMode='simulate') {
   }
 }
 
-export const syncPrintfulProducts = async () => {
+// New products start hidden, so an admin can add a collection and description before shoppers see them.
+export const syncPrintfulProducts = async ({ hideNew = true } = {}) => {
   try {
     const products: any[] = [];
     for (;;) {
@@ -145,7 +147,6 @@ export const syncPrintfulProducts = async () => {
         update: {
           name: productName,
           externalId: details.sync_product?.external_id,
-          description: details.sync_product?.description || '',
           thumbnailUrl: image,
           slug,
           synced: true,
@@ -158,8 +159,17 @@ export const syncPrintfulProducts = async () => {
           thumbnailUrl: image,
           slug,
           synced: true,
+          hidden: hideNew,
         },
       });
+
+      const garment = details.sync_variants?.[0]?.product?.name;
+      if (!savedProduct.type && garment) {
+        await prisma.product.update({
+          where: { id: savedProduct.id },
+          data: { type: clothingTypeOf(garment) },
+        });
+      }
 
       productCount++;
 
@@ -241,5 +251,5 @@ export const syncPrintfulProducts = async () => {
 };
 
 export async function seedEmptyCatalog() {
-  if (await prisma.variant.count() === 0) await syncPrintfulProducts();
+  if (await prisma.variant.count() === 0) await syncPrintfulProducts({ hideNew: false });
 }

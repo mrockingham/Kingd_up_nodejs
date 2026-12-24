@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { canAccessCart } from '../utils/cartAccess';
+import { FOR_SALE } from '../utils/catalog';
 
 const prisma = new PrismaClient();
 
@@ -24,7 +25,7 @@ export const addOrUpdateCartItem = async (req: Request, res: Response): Promise<
     }
 
     const variant = await prisma.variant.findFirst({
-      where: { id: variantId, productId, product: { synced: true } },
+      where: { id: variantId, productId, product: FOR_SALE },
       select: { id: true },
     });
     if (!variant) {

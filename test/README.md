@@ -4,7 +4,7 @@ Run from the repo root after npm install. Use a disposable checkout because Pris
 
 1. Run `node -e "const fs=require('fs'); fs.writeFileSync('prisma/test.prisma',fs.readFileSync('prisma/schema.prisma','utf8').replace('postgresql','sqlite')); fs.closeSync(fs.openSync('prisma/test.db','a')); "`
 2. Set DATABASE_URL in this process only to file:./test.db and run `npx prisma db push --schema prisma/test.prisma`.
-3. Run `npx tsc` and `node --test --test-concurrency=1 test/*.cjs`. Stripe, Printful and Resend are stubbed in every file: `checkout.cjs` covers sandbox checkout, `live-checkout.cjs` covers live mode, `access.cjs` covers cart and order access and the catalog sync, `shipping.cjs` covers shipping updates and order emails, `contact.cjs` covers the contact form, and `printful-catalog.cjs` covers the design studio's read-only Printful routes.
+3. Run `npx tsc` and `node --test --test-concurrency=1 test/*.cjs`. Stripe, Printful and Resend are stubbed in every file: `checkout.cjs` covers sandbox checkout, `live-checkout.cjs` covers live mode, `access.cjs` covers cart and order access and the catalog sync, `shipping.cjs` covers shipping updates and order emails, `products.cjs` covers types, collections and hidden products, `contact.cjs` covers the contact form, and `printful-catalog.cjs` covers the design studio's read-only Printful routes.
 4. Restore the original shell environment and run `npm run build` to regenerate the PostgreSQL client.
 
 ## Sandbox checkout
