@@ -6,6 +6,7 @@ import {
   updateOrderStatus,
   syncPrintfulHandler,
 } from "../controllers/admin.controller";
+import { listProducts, updateProduct } from "../controllers/adminProducts.controller";
 import { retryFulfillment } from "../controllers/checkout.controller";
 import { shippingUpdatesStatus, syncOrderShipping, turnOnShippingUpdates } from "../controllers/shipping.controller";
 import { printfulGarment, printfulStatus } from "../controllers/printfulCatalog.controller";
@@ -31,6 +32,12 @@ router.get("/shipping-updates", shippingUpdatesStatus);
 
 // POST /api/admin/shipping-updates - Point Printful's webhook at this server
 router.post("/shipping-updates", turnOnShippingUpdates);
+
+// GET /api/admin/products - Every product in the Printful store, hidden ones included
+router.get("/products", listProducts);
+
+// PATCH /api/admin/products/:id - Change a product's type, collection, description or visibility
+router.patch("/products/:id", updateProduct);
 
 // --- Other Admin Routes ---
 

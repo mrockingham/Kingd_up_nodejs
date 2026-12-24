@@ -95,6 +95,10 @@ model Product {
   description  String?
   thumbnailUrl String?
   synced       Boolean    @default(false)
+  // The store's own fields. The Printful import only fills in an empty type.
+  type         String? // One of CLOTHING_TYPES
+  collection   String? // One of COLLECTIONS
+  hidden       Boolean    @default(false)
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
   variants     Variant[]
