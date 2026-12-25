@@ -120,6 +120,22 @@ test('printful catalog',async t=>{
     assert.deepEqual(data.placements.map(p=>[p.id,p.additionalPrice]),[['front',0],['sleeve_left',0],['details',0]]);
     assert.deepEqual(data.stitchColors,[{id:'white',name:'White'},{id:'black',name:'Black'}]);
   });
+  await t.test('loads the polo with its film placements, and fails when it knows none of them',async()=>{
+    const film={chest_left_dtf:1,back_dtf:2,back_large_dtf:2,label_inside_dtf:1};
+    const polo=placements=>({
+      '/products/810':{product:{title:'Polo',files:[{type:'embroidery_chest_left',additional_price:'2.95'},
+        {type:'chest_left_dtf',additional_price:'0.99'},{type:'back_dtf',additional_price:'5.95'}]},variants:[variant(1,'Black','M','18.31')]},
+      '/mockup-generator/printfiles/810':{available_placements:{chest_left_dtf:'Left chest',back_dtf:'Back print'},
+        printfiles:[1,2].map(id=>({printfile_id:id,width:1200,height:1200,dpi:300})),variant_printfiles:[{variant_id:1,placements}]},
+      '/mockup-generator/templates/810':{min_dpi:150,variant_mapping:[{variant_id:1,templates:[{placement:'chest_left_dtf',template_id:10}]}],templates:[template(10)]},
+    });
+    answers=polo({something_new:1});assert.equal((await call('/garments/polo')).code,502);
+    answers=polo(film);techniques=[];
+    const {code,data}=await call('/garments/polo');
+    assert.equal(code,200);assert.deepEqual(techniques.filter(Boolean),['DTFILM','DTFILM']);
+    assert.deepEqual(data.placements.map(p=>[p.id,p.title,p.additionalPrice]),[['chest_left_dtf','Left chest',0.99],['back_dtf','Back print',5.95]]);
+    assert.deepEqual(data.colors[0].templates,{chest_left_dtf:10});
+  });
   await t.test('only offers the listed garments',async()=>{
     for(const key of ['mug','71','constructor']) assert.equal((await call('/garments/'+key)).code,404);
   });
