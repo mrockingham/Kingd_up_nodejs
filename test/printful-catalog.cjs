@@ -26,11 +26,11 @@ const hoodie={
       {variant_id:3,templates:[{placement:'front',template_id:13}]}],
     templates:[template(10),template(11),template(12),template(13,{background_color:0xffffff}),template(99)]},
 };
-let answers={},calls=[];
+let answers={},calls=[],techniques=[];
 axios.defaults.adapter=async cfg=>{
   assert.equal(cfg.method,'get','the studio must never write to Printful');
   assert.equal(cfg.baseURL,'https://api.printful.com');
-  calls.push(cfg.url);
+  calls.push(cfg.url);techniques.push(cfg.params?.technique);
   const answer=answers[cfg.url];
   if(!answer||typeof answer==='number') throw new axios.AxiosError('failed','ERR',cfg,{},answer&&{status:answer});
   return {status:200,data:{code:200,result:answer}};
@@ -104,6 +104,21 @@ test('printful catalog',async t=>{
       calls=[];assert.equal((await call('/garments/'+key)).code,502);
       assert.deepEqual(calls.map(url=>url.split('/').pop()),Array(3).fill(String(id)));
     }
+  });
+  await t.test('loads an all-over garment by its own print method, with its thread colors',async()=>{
+    const pieces={front:1,sleeve_left:2,details:3,label_inside:4};
+    answers={
+      '/products/659':{product:{title:'Button Shirt',files:Object.keys(pieces).map(type=>({type,additional_price:null})),
+        options:[{id:'stitch_color',values:{white:'White',black:'Black'}},{id:'notes',values:null}]},variants:[variant(1,'White','M','31.16')]},
+      '/mockup-generator/printfiles/659':{available_placements:{front:'Front print',details:'Details'},
+        printfiles:[1,2,3,4].map(id=>({printfile_id:id,width:4500,height:5100,dpi:150})),variant_printfiles:[{variant_id:1,placements:pieces}]},
+      '/mockup-generator/templates/659':{min_dpi:75,variant_mapping:[{variant_id:1,templates:[{placement:'front',template_id:10}]}],templates:[template(10)]},
+    };
+    techniques=[];
+    const {code,data}=await call('/garments/button-shirt');
+    assert.equal(code,200);assert.deepEqual(techniques.filter(Boolean),['CUT-SEW','CUT-SEW']);
+    assert.deepEqual(data.placements.map(p=>[p.id,p.additionalPrice]),[['front',0],['sleeve_left',0],['details',0]]);
+    assert.deepEqual(data.stitchColors,[{id:'white',name:'White'},{id:'black',name:'Black'}]);
   });
   await t.test('only offers the listed garments',async()=>{
     for(const key of ['mug','71','constructor']) assert.equal((await call('/garments/'+key)).code,404);
