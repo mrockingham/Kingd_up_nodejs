@@ -44,30 +44,35 @@ export async function getPrintfulStatus(): Promise<PrintfulStatus> {
   };
 }
 
+// Cut and sew prints each piece edge to edge before the garment is sewn together.
+const CUT_AND_SEW = 'CUT-SEW';
+const DTG = 'DTG';
+
 /**
- * The blanks the studio offers, by Printful catalog product id. All can be printed with DTG.
+ * The blanks the studio offers: Printful's catalog product id and how it is printed.
  * Keep the keys in step with GARMENT_KEYS in the frontend's src/studio/types.ts.
  */
 const GARMENTS = {
-  tee: 71, // Bella + Canvas 3001
-  'heavy-tee': 586, // Comfort Colors 1717
-  'boxy-tee': 1592, // Bella + Canvas 3010
-  'long-sleeve': 356, // Bella + Canvas 3501
-  tank: 248, // Bella + Canvas 3480
-  crewneck: 145, // Gildan 18000
-  hoodie: 146, // Gildan 18500
-  'zip-hoodie': 692, // Gildan 18600
-  sweatpants: 412, // Cotton Heritage M7580
-  'heavy-sweatpants': 1398, // Lane Seven LS16006
-  shorts: 482, // Independent IND20SRT
+  tee: { id: 71, technique: DTG }, // Bella + Canvas 3001
+  'heavy-tee': { id: 586, technique: DTG }, // Comfort Colors 1717
+  'boxy-tee': { id: 1592, technique: DTG }, // Bella + Canvas 3010
+  'long-sleeve': { id: 356, technique: DTG }, // Bella + Canvas 3501
+  tank: { id: 248, technique: DTG }, // Bella + Canvas 3480
+  crewneck: { id: 145, technique: DTG }, // Gildan 18000
+  hoodie: { id: 146, technique: DTG }, // Gildan 18500
+  'zip-hoodie': { id: 692, technique: DTG }, // Gildan 18600
+  sweatpants: { id: 412, technique: DTG }, // Cotton Heritage M7580
+  'heavy-sweatpants': { id: 1398, technique: DTG }, // Lane Seven LS16006
+  shorts: { id: 482, technique: DTG }, // Independent IND20SRT
+  'button-shirt': { id: 659, technique: CUT_AND_SEW },
 } as const;
 export type GarmentKey = keyof typeof GARMENTS;
 export const isGarmentKey = (key: string): key is GarmentKey => Object.prototype.hasOwnProperty.call(GARMENTS, key);
 
-const TECHNIQUE = 'DTG';
 const PLACEMENTS = [
   'front', 'back', 'sleeve_left', 'sleeve_right',
   'leg_front_left', 'leg_front_right', 'leg_back_left', 'leg_back_right',
+  'details', 'inside_yoke',
 ];
 
 export type Garment = {
@@ -82,6 +87,8 @@ export type Garment = {
     /** Template id for each placement. */
     templates: Record<string, number>;
   }[];
+  /** Thread colors to choose from. Empty when Printful doesn't ask. */
+  stitchColors: { id: string; name: string }[];
   placements: {
     id: string;
     title: string;
@@ -110,11 +117,11 @@ const hexColor = (value: unknown): string | null => {
 };
 
 async function loadGarment(key: GarmentKey): Promise<Garment> {
-  const id = GARMENTS[key];
+  const { id, technique } = GARMENTS[key];
   const [catalog, printfiles, layout] = await Promise.all([
     get(`/products/${id}`),
-    get(`/mockup-generator/printfiles/${id}`, { technique: TECHNIQUE }),
-    get(`/mockup-generator/templates/${id}`, { technique: TECHNIQUE }),
+    get(`/mockup-generator/printfiles/${id}`, { technique }),
+    get(`/mockup-generator/templates/${id}`, { technique }),
   ]);
 
   const filesOf = new Map<number, Record<string, number>>(
@@ -134,7 +141,7 @@ async function loadGarment(key: GarmentKey): Promise<Garment> {
     const fileId = shown.map((variant) => filesOf.get(variant.id)[placement]).find(Boolean);
     const file = printfiles.printfiles.find((item) => item.printfile_id === fileId);
     if (!file) return [];
-    const price = catalog.product.files.find((item) => (item.type === 'default' ? 'front' : item.type) === placement);
+    const price = catalog.product.files.find((item) => fileType(item.type) === placement);
     const allFiles = new Set([...filesOf.values()].map((item) => item[placement]).filter(Boolean));
     return [{
       id: placement,
@@ -156,6 +163,7 @@ async function loadGarment(key: GarmentKey): Promise<Garment> {
       .map((item) => [item.placement, item.template_id])),
   }));
 
+  const stitching = catalog.product.options?.find((option) => option.id === 'stitch_color')?.values ?? {};
   const used = new Set(colors.flatMap((color) => Object.values(color.templates)));
   return {
     key,
@@ -163,6 +171,7 @@ async function loadGarment(key: GarmentKey): Promise<Garment> {
     title: catalog.product.title,
     minDpi: layout.min_dpi,
     colors,
+    stitchColors: Object.entries<string>(stitching).map(([id, name]) => ({ id, name })),
     placements,
     templates: Object.fromEntries(layout.templates.filter((item) => used.has(item.template_id)).map((item) => [
       item.template_id,
@@ -180,6 +189,32 @@ async function loadGarment(key: GarmentKey): Promise<Garment> {
       },
     ])),
   };
+}
+
+const fileType = (type: string) => (type === 'default' ? 'front' : type);
+const NOT_PRINTED = ['preview', 'mockup'];
+
+/**
+ * An estimate of what Printful charges for each variant of a product in its store: the blank plus
+ * every printed side, before shipping and tax. Null when Printful lists no price for part of it.
+ */
+export async function getProductCosts(printfulId: bigint): Promise<Map<string, number | null>> {
+  const { sync_variants: variants } = await get(`/store/products/${printfulId}`);
+  const blanks = new Map<number, any>();
+  for (const id of new Set<number>(variants.map((variant) => variant.product?.product_id).filter(Boolean))) {
+    blanks.set(id, await get(`/products/${id}`));
+  }
+  return new Map(variants.map((variant) => {
+    const blank = blanks.get(variant.product?.product_id);
+    const price = Number(blank?.variants.find((item) => item.id === variant.variant_id)?.price ?? NaN);
+    const printed = new Set<string>(variant.files.map((file) => fileType(file.type)).filter((type) => !NOT_PRINTED.includes(type)));
+    const extras = [...printed].map((type) => {
+      const listed = blank?.product.files.find((file) => fileType(file.type) === type);
+      return listed ? Number(listed.additional_price ?? 0) : NaN;
+    });
+    const cost = extras.reduce((sum, extra) => sum + extra, price);
+    return [String(variant.id), Number.isFinite(cost) ? Math.round(cost * 100) / 100 : null];
+  }));
 }
 
 // Printful limits how often it can be asked, and blanks rarely change. Prices and stock can be this old.

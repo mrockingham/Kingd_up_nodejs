@@ -173,9 +173,16 @@ export const syncPrintfulProducts = async ({ hideNew = true } = {}) => {
 
       productCount++;
 
+      const priced = await prisma.variant.findMany({
+        where: { productId: savedProduct.id, ownPrice: { not: null } },
+        select: { syncVariantId: true, ownPrice: true },
+      });
+      const ownPrices = new Map(priced.map((v) => [String(v.syncVariantId), v.ownPrice]));
+
       for (const variant of details.sync_variants) {
         const price = parseFloat(variant.retail_price || '0');
         const orderableVariantId = variant.variant_id;
+        const ownPrice = ownPrices.get(String(variant.id));
 
        
         const defaultFile = variant.files.find((f: { type: string; }) => f.type === 'default');
@@ -199,8 +206,9 @@ export const syncPrintfulProducts = async ({ hideNew = true } = {}) => {
             designFileId: designFileId,
             name: variant.name,
             sku: variant.sku || String(variant.id),
-            retailPrice: variant.retail_price,
-            price,
+            // The shop shows retailPrice and checkout charges price, so they always change together.
+            retailPrice: ownPrice === undefined ? variant.retail_price : ownPrice.toFixed(2),
+            price: ownPrice ?? price,
             thumbnailUrl: thumbnailUrl, 
             size: variant.size,
             color: variant.color,

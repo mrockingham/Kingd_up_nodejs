@@ -115,6 +115,8 @@ model Variant {
   sku                String
   retailPrice        String
   price              Float 
+  // Set by an admin. The Printful import copies it to price and retailPrice instead of Printful's.
+  ownPrice           Float?
   thumbnailUrl       String?
   designFileId         Int?
   size               String?
