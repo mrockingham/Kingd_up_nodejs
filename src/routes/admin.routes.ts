@@ -6,7 +6,7 @@ import {
   updateOrderStatus,
   syncPrintfulHandler,
 } from "../controllers/admin.controller";
-import { listProducts, updateProduct } from "../controllers/adminProducts.controller";
+import { listProducts, productCosts, setPrices, updateProduct } from "../controllers/adminProducts.controller";
 import { retryFulfillment } from "../controllers/checkout.controller";
 import { shippingUpdatesStatus, syncOrderShipping, turnOnShippingUpdates } from "../controllers/shipping.controller";
 import { printfulGarment, printfulStatus } from "../controllers/printfulCatalog.controller";
@@ -38,6 +38,12 @@ router.get("/products", listProducts);
 
 // PATCH /api/admin/products/:id - Change a product's type, collection, description or visibility
 router.patch("/products/:id", updateProduct);
+
+// PUT /api/admin/products/:id/prices - Set the store's own prices, which imports keep
+router.put("/products/:id/prices", setPrices);
+
+// GET /api/admin/products/:id/costs - What Printful charges for each variant (read-only)
+router.get("/products/:id/costs", productCosts);
 
 // --- Other Admin Routes ---
 

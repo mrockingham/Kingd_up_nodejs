@@ -13,12 +13,16 @@ BigInt.prototype.toJSON=function(){return this.toString()};
 const base=Date.now()*10,PANTS=base,HOODIE=base+5;
 const garments={[PANTS]:'Lane Seven LS16006 Unisex Urban Sweatpants (Black / M)',
   [HOODIE]:'Gildan 18500 Unisex Heavy Blend Hoodie (Black / M)'};
+const prints={[HOODIE]:[{type:'default'},{type:'back'},{type:'preview'}],[PANTS]:[{type:'leg_mystery'}]};
 axios.defaults.adapter=async cfg=>{
   assert.equal(cfg.method,'get');
+  const blank=cfg.url.match(/^\/products\/(\d+)$/)?.[1];
+  if(blank) return {status:200,data:{result:{product:{files:[{type:'default',additional_price:null},{type:'back',additional_price:'5.95'}]},
+    variants:[{id:5,price:'12.25'}]}}};
   const id=cfg.url.split('/')[3];
   if(!id) return {status:200,data:{result:Object.keys(garments).map(id=>({id:Number(id)})),paging:{total:2}}};
   return {status:200,data:{result:{sync_product:{id:Number(id),name:'Piece '+id},sync_variants:[{id:Number(id)+1,variant_id:5,
-    product:{name:garments[id]},name:'M',retail_price:'20.00',files:[],availability_status:'active'}]}}};
+    product:{name:garments[id],product_id:71},name:'M',retail_price:'20.00',files:prints[id]??[],availability_status:'active'}]}}};
 };
 const {clothingTypeOf}=require('../dist/utils/catalog');
 const db=new PrismaClient();
@@ -87,6 +91,30 @@ test('products',async t=>{
     await syncPrintfulProducts();
     const [p,h]=await Promise.all([pants,hoodie].map(({id})=>db.product.findUnique({where:{id}})));
     assert.deepEqual([p.description,p.collection,p.hidden,h.type],['Heavy fleece.','root-access',false,'sweatshirt']);
+  });
+  await t.test('own prices are shown and charged, and survive an import',async()=>{
+    const variant=hoodie.variants[0].id,put=(prices,as=boss,id=hoodie.id)=>call('PUT',`/api/admin/products/${id}/prices`,{as,body:{prices}});
+    assert.equal((await put({[variant]:30},shopper)).code,403);
+    for(const price of [0,-5,0.5,1001,'30',null]) assert.equal((await put({[variant]:price})).code,400,String(price));
+    assert.equal((await put({})).code,400);
+    assert.equal((await put({[variant]:30},boss,pants.id)).code,404,'a variant of another product');
+    const saved=async()=>{const v=await db.variant.findUnique({where:{id:variant}});return [v.price,v.retailPrice]};
+    assert.deepEqual(await saved(),[20,'20.00']);
+    assert.equal((await put({[variant]:34.996})).code,200);
+    assert.deepEqual(await saved(),[35,'35.00']);
+    await syncPrintfulProducts();
+    assert.deepEqual(await saved(),[35,'35.00']);
+    assert.equal((await db.variant.findUnique({where:{id:pants.variants[0].id}})).price,20,'others still follow Printful');
+    const cart=(await call('POST','/cart',{body:{}})).data;
+    assert.equal((await call('POST','/cart/items',{'x-cart-token':cart.cartToken,
+      body:{cartId:cart.id,productId:hoodie.id,variantId:variant,quantity:2}})).data.total,70);
+  });
+  await t.test('costs add the printed sides, and are unknown when Printful lists no price',async()=>{
+    const costs=(id,as=boss)=>call('GET',`/api/admin/products/${id}/costs`,{as});
+    assert.equal((await costs(hoodie.id,shopper)).code,403);
+    assert.deepEqual((await costs(hoodie.id)).data,{[hoodie.variants[0].id]:18.2});
+    assert.deepEqual((await costs(pants.id)).data,{[pants.variants[0].id]:null});
+    assert.equal((await costs(999999999)).code,404);
   });
   await t.test('a product hidden after it was added cannot be bought',async()=>{
     const cart=(await call('POST','/cart',{body:{}})).data,token={'x-cart-token':cart.cartToken};

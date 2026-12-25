@@ -141,7 +141,7 @@ async function loadGarment(key: GarmentKey): Promise<Garment> {
     const fileId = shown.map((variant) => filesOf.get(variant.id)[placement]).find(Boolean);
     const file = printfiles.printfiles.find((item) => item.printfile_id === fileId);
     if (!file) return [];
-    const price = catalog.product.files.find((item) => (item.type === 'default' ? 'front' : item.type) === placement);
+    const price = catalog.product.files.find((item) => fileType(item.type) === placement);
     const allFiles = new Set([...filesOf.values()].map((item) => item[placement]).filter(Boolean));
     return [{
       id: placement,
@@ -189,6 +189,32 @@ async function loadGarment(key: GarmentKey): Promise<Garment> {
       },
     ])),
   };
+}
+
+const fileType = (type: string) => (type === 'default' ? 'front' : type);
+const NOT_PRINTED = ['preview', 'mockup'];
+
+/**
+ * An estimate of what Printful charges for each variant of a product in its store: the blank plus
+ * every printed side, before shipping and tax. Null when Printful lists no price for part of it.
+ */
+export async function getProductCosts(printfulId: bigint): Promise<Map<string, number | null>> {
+  const { sync_variants: variants } = await get(`/store/products/${printfulId}`);
+  const blanks = new Map<number, any>();
+  for (const id of new Set<number>(variants.map((variant) => variant.product?.product_id).filter(Boolean))) {
+    blanks.set(id, await get(`/products/${id}`));
+  }
+  return new Map(variants.map((variant) => {
+    const blank = blanks.get(variant.product?.product_id);
+    const price = Number(blank?.variants.find((item) => item.id === variant.variant_id)?.price ?? NaN);
+    const printed = new Set<string>(variant.files.map((file) => fileType(file.type)).filter((type) => !NOT_PRINTED.includes(type)));
+    const extras = [...printed].map((type) => {
+      const listed = blank?.product.files.find((file) => fileType(file.type) === type);
+      return listed ? Number(listed.additional_price ?? 0) : NaN;
+    });
+    const cost = extras.reduce((sum, extra) => sum + extra, price);
+    return [String(variant.id), Number.isFinite(cost) ? Math.round(cost * 100) / 100 : null];
+  }));
 }
 
 // Printful limits how often it can be asked, and blanks rarely change. Prices and stock can be this old.

@@ -46,7 +46,7 @@ The address comes from `RENDER_EXTERNAL_URL`, which Render sets by itself.
 
 Products come from Printful. `POST /api/admin/sync-printful` (the "Import from Printful" button on `/admin/products`) copies names, prices, sizes and pictures. It also fills in the clothing type when a product has none.
 
-The type, collection, description and visibility belong to the store, and the import never overwrites them. New products arrive hidden. Hidden products can't be opened, added to a bag or paid for. The allowed types and collections are in `src/utils/catalog.ts`. The frontend has a matching list of each.
+The type, collection, description and visibility belong to the store, and the import never overwrites them. A price set on `/admin/products` is kept too. Its costs come from `GET /api/admin/products/:id/costs`, an estimate from Printful's catalog prices. New products arrive hidden. Hidden products can't be opened, added to a bag or paid for. The allowed types and collections are in `src/utils/catalog.ts`. The frontend has a matching list of each.
 
 `GET /products` accepts `type` and `collection`.
 

@@ -2,6 +2,8 @@ import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { safeJsonResponse } from '../utils/safeJsonResponse';
+import { getProductCosts } from '../services/printfulCatalog.services';
+import { describeError } from '../utils/describeError';
 import { CLOTHING_TYPES, COLLECTIONS } from '../utils/catalog';
 
 const MAX_DESCRIPTION = 2000;
@@ -30,7 +32,7 @@ export const listProducts = async (_req: Request, res: Response) => {
   }
 };
 
-// Changes only the store's own fields. Name, price and pictures come from Printful.
+// Changes only the store's own fields. Prices have their own route below. Name and pictures come from Printful.
 export const updateProduct = async (req: Request, res: Response): Promise<void> => {
   const id = Number(req.params.id);
   const changes = Object.entries(req.body ?? {});
@@ -57,5 +59,55 @@ export const updateProduct = async (req: Request, res: Response): Promise<void> 
     }
     console.error('Error updating product:', error);
     res.status(500).json({ error: 'Failed to update product' });
+  }
+};
+
+const MIN_PRICE = 1;
+const MAX_PRICE = 1000;
+
+// Body: { prices: { [variant id]: dollars } }. An import from Printful keeps these prices.
+export const setPrices = async (req: Request, res: Response): Promise<void> => {
+  const productId = Number(req.params.id);
+  const prices = Object.entries(req.body?.prices ?? {}).map(([id, price]) => ({ id: Number(id), price }));
+  const isValidPrice = ({ id, price }: { id: number; price: unknown }) =>
+    Number.isSafeInteger(id) && typeof price === 'number' && price >= MIN_PRICE && price <= MAX_PRICE;
+  if (!Number.isSafeInteger(productId) || !prices.length || !prices.every(isValidPrice)) {
+    res.status(400).json({ error: `Prices must be between $${MIN_PRICE} and $${MAX_PRICE}.` });
+    return;
+  }
+  try {
+    const owned = await prisma.variant.count({ where: { productId, id: { in: prices.map(({ id }) => id) } } });
+    if (owned !== prices.length) {
+      res.status(404).json({ error: 'Product not found' });
+      return;
+    }
+    await prisma.$transaction(prices.map(({ id, price }) => {
+      const ownPrice = Math.round((price as number) * 100) / 100;
+      // The shop shows retailPrice and checkout charges price, so they always change together.
+      return prisma.variant.update({ where: { id }, data: { ownPrice, price: ownPrice, retailPrice: ownPrice.toFixed(2) } });
+    }));
+    safeJsonResponse(res, await prisma.product.findUnique({ where: { id: productId }, include: { variants: true } }));
+  } catch (error) {
+    console.error('Error saving prices:', error);
+    res.status(500).json({ error: 'Failed to save the prices' });
+  }
+};
+
+// Printful's estimated cost for each variant id. Null when it can't be worked out.
+export const productCosts = async (req: Request, res: Response): Promise<void> => {
+  const id = Number(req.params.id);
+  const product = Number.isSafeInteger(id)
+    ? await prisma.product.findUnique({ where: { id }, include: { variants: true } })
+    : null;
+  if (!product) {
+    res.status(404).json({ error: 'Product not found' });
+    return;
+  }
+  try {
+    const costs = await getProductCosts(product.printfulId);
+    res.json(Object.fromEntries(product.variants.map((v) => [v.id, costs.get(String(v.syncVariantId)) ?? null])));
+  } catch (error) {
+    console.error('Could not load costs from Printful:', describeError(error));
+    res.status(502).json({ error: 'Printful didn’t return the costs. Try again in a minute.' });
   }
 };
