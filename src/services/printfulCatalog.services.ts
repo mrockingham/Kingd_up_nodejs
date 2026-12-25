@@ -49,6 +49,7 @@ const CUT_AND_SEW = 'CUT-SEW';
 const DTG = 'DTG';
 // Direct to film. Its placements have their own names, ending in _dtf.
 const DTF = 'DTFILM';
+const EMBROIDERY = 'EMBROIDERY';
 
 /**
  * The blanks the studio offers: Printful's catalog product id and how it is printed.
@@ -61,6 +62,7 @@ const GARMENTS = {
   'long-sleeve': { id: 356, technique: DTG }, // Bella + Canvas 3501
   tank: { id: 248, technique: DTG }, // Bella + Canvas 3480
   polo: { id: 810, technique: DTF }, // SOL'S 11362
+  'embroidered-polo': { id: 810, technique: EMBROIDERY },
   crewneck: { id: 145, technique: DTG }, // Gildan 18000
   hoodie: { id: 146, technique: DTG }, // Gildan 18500
   'zip-hoodie': { id: 692, technique: DTG }, // Gildan 18600
@@ -77,6 +79,7 @@ const PLACEMENTS = [
   'leg_front_left', 'leg_front_right', 'leg_back_left', 'leg_back_right',
   'details', 'inside_yoke',
   'chest_left_dtf', 'back_dtf', 'short_sleeve_left_dtf', 'short_sleeve_right_dtf',
+  'embroidery_chest_left', 'embroidery_sleeve_left_top', 'embroidery_sleeve_right_top',
 ];
 
 export type Garment = {
@@ -93,6 +96,8 @@ export type Garment = {
   }[];
   /** Thread colors to choose from. Empty when Printful doesn't ask. */
   stitchColors: { id: string; name: string }[];
+  /** Embroidery threads, with Printful's codes as it wants them back. Empty when it isn't embroidered. */
+  threadColors: { code: string; name: string }[];
   placements: {
     id: string;
     title: string;
@@ -173,6 +178,9 @@ async function loadGarment(key: GarmentKey): Promise<Garment> {
   }));
 
   const stitching = catalog.product.options?.find((option) => option.id === 'stitch_color')?.values ?? {};
+  // Printful repeats the same threads for every placement, such as thread_colors_chest_left.
+  const threads = (technique === EMBROIDERY
+    && catalog.product.options?.find((option) => option.id.startsWith('thread_colors'))?.values) || {};
   const used = new Set(colors.flatMap((color) => Object.values(color.templates)));
   return {
     key,
@@ -181,6 +189,8 @@ async function loadGarment(key: GarmentKey): Promise<Garment> {
     minDpi: layout.min_dpi,
     colors,
     stitchColors: Object.entries<string>(stitching).map(([id, name]) => ({ id, name })),
+    // Their names start with the maker's number, as in "1801 White".
+    threadColors: Object.entries<string>(threads).map(([code, name]) => ({ code, name: name.replace(/^\d+ /, '') })),
     placements,
     templates: Object.fromEntries(layout.templates.filter((item) => used.has(item.template_id)).map((item) => [
       item.template_id,

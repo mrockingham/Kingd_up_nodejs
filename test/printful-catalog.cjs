@@ -134,7 +134,23 @@ test('printful catalog',async t=>{
     const {code,data}=await call('/garments/polo');
     assert.equal(code,200);assert.deepEqual(techniques.filter(Boolean),['DTFILM','DTFILM']);
     assert.deepEqual(data.placements.map(p=>[p.id,p.title,p.additionalPrice]),[['chest_left_dtf','Left chest',0.99],['back_dtf','Back print',5.95]]);
-    assert.deepEqual(data.colors[0].templates,{chest_left_dtf:10});
+    assert.deepEqual(data.colors[0].templates,{chest_left_dtf:10});assert.deepEqual(data.threadColors,[]);
+  });
+  await t.test('loads the embroidered polo with its threads',async()=>{
+    const spots={embroidery_chest_left:1,embroidery_sleeve_left_top:1};
+    answers={
+      '/products/810':{product:{title:'Polo',files:[{type:'embroidery_chest_left',additional_price:'2.95'},{type:'chest_left_dtf',additional_price:'0.99'}],
+        options:[{id:'notes',values:null},{id:'thread_colors_chest_left',values:{'#FFFFFF':'1801 White','#3399FF':'1695 Aqua/Teal'}}]},
+        variants:[variant(1,'Black','M','18.31')]},
+      '/mockup-generator/printfiles/810':{available_placements:{embroidery_chest_left:'Left chest'},
+        printfiles:[{printfile_id:1,width:1200,height:1200,dpi:300}],variant_printfiles:[{variant_id:1,placements:spots}]},
+      '/mockup-generator/templates/810':{min_dpi:300,variant_mapping:[{variant_id:1,templates:[{placement:'embroidery_chest_left',template_id:10}]}],templates:[template(10)]},
+    };
+    techniques=[];
+    const {code,data}=await call('/garments/embroidered-polo');
+    assert.equal(code,200);assert.deepEqual(techniques.filter(Boolean),['EMBROIDERY','EMBROIDERY']);
+    assert.deepEqual(data.placements.map(p=>[p.id,p.additionalPrice]),[['embroidery_chest_left',2.95],['embroidery_sleeve_left_top',null]]);
+    assert.deepEqual(data.threadColors,[{code:'#FFFFFF',name:'White'},{code:'#3399FF',name:'Aqua/Teal'}]);
   });
   await t.test('only offers the listed garments',async()=>{
     for(const key of ['mug','71','constructor']) assert.equal((await call('/garments/'+key)).code,404);
