@@ -98,6 +98,13 @@ test('printful catalog',async t=>{
     assert.equal(data.templates[13].backgroundColor,'#ffffff');
     assert.deepEqual(data.templates[10].printArea,{x:350,y:228,width:299,height:399});
   });
+  await t.test('asks Printful for the right blank',async()=>{
+    answers={};
+    for(const [key,id] of [['heavy-sweatpants',1398],['zip-hoodie',692],['crewneck',145]]){
+      calls=[];assert.equal((await call('/garments/'+key)).code,502);
+      assert.deepEqual(calls.map(url=>url.split('/').pop()),Array(3).fill(String(id)));
+    }
+  });
   await t.test('only offers the listed garments',async()=>{
     for(const key of ['mug','71','constructor']) assert.equal((await call('/garments/'+key)).code,404);
   });

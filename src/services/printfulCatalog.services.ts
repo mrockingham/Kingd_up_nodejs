@@ -44,8 +44,23 @@ export async function getPrintfulStatus(): Promise<PrintfulStatus> {
   };
 }
 
-/** The blanks the studio offers, by Printful catalog product id. */
-const GARMENTS = { tee: 71, hoodie: 146, sweatpants: 412 } as const;
+/**
+ * The blanks the studio offers, by Printful catalog product id. All can be printed with DTG.
+ * Keep the keys in step with GARMENT_KEYS in the frontend's src/studio/types.ts.
+ */
+const GARMENTS = {
+  tee: 71, // Bella + Canvas 3001
+  'heavy-tee': 586, // Comfort Colors 1717
+  'boxy-tee': 1592, // Bella + Canvas 3010
+  'long-sleeve': 356, // Bella + Canvas 3501
+  tank: 248, // Bella + Canvas 3480
+  crewneck: 145, // Gildan 18000
+  hoodie: 146, // Gildan 18500
+  'zip-hoodie': 692, // Gildan 18600
+  sweatpants: 412, // Cotton Heritage M7580
+  'heavy-sweatpants': 1398, // Lane Seven LS16006
+  shorts: 482, // Independent IND20SRT
+} as const;
 export type GarmentKey = keyof typeof GARMENTS;
 export const isGarmentKey = (key: string): key is GarmentKey => Object.prototype.hasOwnProperty.call(GARMENTS, key);
 
