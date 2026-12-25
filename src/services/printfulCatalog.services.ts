@@ -47,6 +47,8 @@ export async function getPrintfulStatus(): Promise<PrintfulStatus> {
 // Cut and sew prints each piece edge to edge before the garment is sewn together.
 const CUT_AND_SEW = 'CUT-SEW';
 const DTG = 'DTG';
+// Direct to film. Its placements have their own names, ending in _dtf.
+const DTF = 'DTFILM';
 
 /**
  * The blanks the studio offers: Printful's catalog product id and how it is printed.
@@ -58,6 +60,7 @@ const GARMENTS = {
   'boxy-tee': { id: 1592, technique: DTG }, // Bella + Canvas 3010
   'long-sleeve': { id: 356, technique: DTG }, // Bella + Canvas 3501
   tank: { id: 248, technique: DTG }, // Bella + Canvas 3480
+  polo: { id: 810, technique: DTF }, // SOL'S 11362
   crewneck: { id: 145, technique: DTG }, // Gildan 18000
   hoodie: { id: 146, technique: DTG }, // Gildan 18500
   'zip-hoodie': { id: 692, technique: DTG }, // Gildan 18600
@@ -73,6 +76,7 @@ const PLACEMENTS = [
   'front', 'back', 'sleeve_left', 'sleeve_right',
   'leg_front_left', 'leg_front_right', 'leg_back_left', 'leg_back_right',
   'details', 'inside_yoke',
+  'chest_left_dtf', 'back_dtf', 'short_sleeve_left_dtf', 'short_sleeve_right_dtf',
 ];
 
 export type Garment = {
@@ -151,6 +155,11 @@ async function loadGarment(key: GarmentKey): Promise<Garment> {
       variesBySize: allFiles.size > 1,
     }];
   });
+
+  if (!placements.length) {
+    const offered = Object.keys(printfiles.available_placements).join(', ');
+    throw new Error(`The studio knows none of Printful's placements for product ${id}: ${offered}`);
+  }
 
   const colors = shown.map((variant) => ({
     name: variant.color,
