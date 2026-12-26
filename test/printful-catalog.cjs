@@ -102,7 +102,7 @@ test('printful catalog',async t=>{
   });
   await t.test('asks Printful for the right blank',async()=>{
     answers={};
-    for(const [key,id] of [['heavy-sweatpants',1398],['zip-hoodie',692],['crewneck',145]]){
+    for(const [key,id] of [['heavy-sweatpants',1398],['heavy-hoodie',1420],['zip-hoodie',692],['crewneck',145]]){
       calls=[];assert.equal((await call('/garments/'+key)).code,502);
       assert.deepEqual(calls.map(url=>url.split('/').pop()),Array(3).fill(String(id)));
     }

@@ -65,6 +65,7 @@ const GARMENTS = {
   'embroidered-polo': { id: 810, technique: EMBROIDERY },
   crewneck: { id: 145, technique: DTG }, // Gildan 18000
   hoodie: { id: 146, technique: DTG }, // Gildan 18500
+  'heavy-hoodie': { id: 1420, technique: DTG }, // Lane Seven LS16001, the top that goes with LS16006
   'zip-hoodie': { id: 692, technique: DTG }, // Gildan 18600
   sweatpants: { id: 412, technique: DTG }, // Cotton Heritage M7580
   'heavy-sweatpants': { id: 1398, technique: DTG }, // Lane Seven LS16006
