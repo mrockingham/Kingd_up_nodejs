@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import Stripe from 'stripe';
 import { PrismaClient } from '@prisma/client';
 import { quoteShipping, submitOrder, UndeliverableError } from '../services/printful.services';
+import { loadPricedCart } from '../services/setPricing.services';
 import { sendPendingEmails } from '../services/orderEmails.services';
 import { canAccessCart } from '../utils/cartAccess';
 import { DeliveryAddress, parseDeliveryAddress } from '../utils/deliveryAddress';
@@ -21,6 +22,12 @@ type Line = {
   cents: number; syncId: number; name: string; description: string; image: string;
 };
 
+// One line per cart item again. A set's price can split an item into lines that differ only in price.
+const joinLines = (lines: Line[]) => [...new Set(lines.map(i=>i.id))].map(id=>{
+  const same=lines.filter(i=>i.id===id);
+  return {...same[0],quantity:same.reduce((n,i)=>n+i.quantity,0)};
+});
+
 export function getCheckoutConfig(_req: Request, res: Response) {
   res.json({mode: getCheckoutMode()});
 }
@@ -35,9 +42,7 @@ export async function createCheckoutSession(req: Request, res: Response) {
   if ('error' in parsed) { res.status(400).json({error: parsed.error}); return; }
   const {address} = parsed;
   try {
-    const cart = await db.cart.findUnique({where:{id:cartId},include:{
-      items:{include:{product:true,variant:true},orderBy:{id:'asc'}}
-    }});
+    const priced = await loadPricedCart(cartId), cart = priced?.cart;
     if (cart && !canAccessCart(req, cart)) { res.sendStatus(404); return; }
     if (!cart?.items.length || cart.items.length > 100 || cart.items.some(i =>
       !i.variant || !i.product.synced || i.product.hidden || i.variant.productId !== i.productId || !i.variant.syncVariantId ||
@@ -46,9 +51,9 @@ export async function createCheckoutSession(req: Request, res: Response) {
       ['out_of_stock','temporary_out_of_stock','discontinued'].includes(i.variant.availabilityStatus))) {
       res.status(400).json({error:'Check the items in your cart before retrying.'}); return;
     }
-    const lines: Line[] = cart.items.map(i=>({
-      id:i.id, productId:i.productId, variantId:i.variant.id, quantity:i.quantity,
-      cents:Math.round(i.variant.price*100), syncId:Number(i.variant.syncVariantId),
+    const lines: Line[] = priced.lines.map(({item:i,quantity,cents})=>({
+      id:i.id, productId:i.productId, variantId:i.variant.id, quantity,
+      cents, syncId:Number(i.variant.syncVariantId),
       name:i.product.name, description:[i.variant.color,i.variant.size].filter(Boolean).join(' / '),
       image:i.variant.thumbnailUrl || ''
     }));
@@ -129,7 +134,7 @@ export async function settle(s: Stripe.Checkout.Session) {
       orderItems:{createMany:{data:lines.map(i=>({productId:i.productId,variantId:i.variantId,
         quantity:i.quantity,price:i.cents/100}))}}
     }});
-    await tx.cartItem.deleteMany({where:{cartId:snap.cartId,OR:lines.map(i=>({
+    await tx.cartItem.deleteMany({where:{cartId:snap.cartId,OR:joinLines(lines).map(i=>({
       id:i.id,quantity:i.quantity,variantId:i.variantId,productId:i.productId
     }))}});
   });
@@ -157,7 +162,7 @@ export async function settle(s: Stripe.Checkout.Session) {
       ...(snap.shippingMethod ? {shipping:snap.shippingMethod} : {}),
       recipient:{name:dest.name,email,address1:a.line1,address2:a.line2 || undefined,
         city:a.city,state_code:a.state,country_code:a.country,zip:a.postal_code},
-      items:lines.map(i=>({sync_variant_id:i.syncId,quantity:i.quantity}))
+      items:joinLines(lines).map(i=>({sync_variant_id:i.syncId,quantity:i.quantity}))
     }, live ? (autoConfirmPrintful() ? 'live-confirm' : 'live-draft') : testDraft ? 'test-draft' : 'simulate');
     await db.checkoutSnapshot.update({where:{id},data:result});
   } catch {

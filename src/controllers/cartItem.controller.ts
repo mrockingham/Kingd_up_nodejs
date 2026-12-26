@@ -1,7 +1,8 @@
 import { Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { canAccessCart } from '../utils/cartAccess';
-import { FOR_SALE } from '../utils/catalog';
+import { loadPricedCart, presentCart } from '../services/setPricing.services';
+import { FOR_SALE, SET_FOR_SALE } from '../utils/catalog';
 
 const prisma = new PrismaClient();
 
@@ -63,33 +64,67 @@ export const addOrUpdateCartItem = async (req: Request, res: Response): Promise<
       });
     }
 
-   const cart = await prisma.cart.findUnique({
-      where: { id: cartId },
-      include: {
-        items: {
-          include: {
-            product: true,
-            variant: true,
-          },
-        },
-      },
-    });
-
+    const cart = await loadPricedCart(cartId);
     if (!cart) {
- res.status(404).json({ error: 'Cart not found after update' });
+      res.status(404).json({ error: 'Cart not found after update' });
       return;
     }
 
-    const total = cart.items.reduce((acc, item) => {
-      // Make sure item.variant exists before accessing price
-      const price = item.variant?.price ?? 0;
-      return acc + price * item.quantity;
-    }, 0);
-
-    res.status(200).json({ ...cart, total });
+    res.status(200).json(presentCart(cart));
   } catch (error) {
     console.error('❌ Failed to add/update cart item:', error);
     res.status(500).json({ error: 'Failed to add/update cart item' });
+  }
+};
+
+
+// Adds one of every piece in a set, or nothing. Body: { cartId, setId, variantIds: one per piece }.
+export const addSetToCart = async (req: Request, res: Response): Promise<void> => {
+  const { cartId, setId, variantIds } = req.body ?? {};
+  if (!isId(cartId) || !isId(setId) || !Array.isArray(variantIds) || !variantIds.every(isId)) {
+    res.status(400).json({ error: 'cartId, setId and variantIds are required.' });
+    return;
+  }
+
+  try {
+    const owner = await prisma.cart.findUnique({ where: { id: cartId }, select: { id: true, userId: true } });
+    if (!owner || !canAccessCart(req, owner)) {
+      res.status(404).json({ error: 'Cart not found' });
+      return;
+    }
+
+    const set = await prisma.productSet.findFirst({ where: { id: setId, ...SET_FOR_SALE }, include: { pieces: true } });
+    const variants = await prisma.variant.findMany({
+      where: { id: { in: variantIds } },
+      select: { id: true, productId: true },
+    });
+    const chosen = set?.pieces.map(({ productId }) => variants.filter((variant) => variant.productId === productId));
+    if (!chosen || variantIds.length !== chosen.length || chosen.some((options) => options.length !== 1)) {
+      res.status(400).json({ error: 'This set is not available.' });
+      return;
+    }
+
+    const added = await prisma.$transaction(async (tx) => {
+      const existing = await tx.cartItem.findMany({ where: { cartId, variantId: { in: variantIds } } });
+      if (existing.some((item) => item.quantity >= MAX_QUANTITY)) return false;
+      for (const [{ id: variantId, productId }] of chosen) {
+        const item = existing.find((line) => line.variantId === variantId);
+        if (item) {
+          await tx.cartItem.update({ where: { id: item.id }, data: { quantity: { increment: 1 } } });
+        } else {
+          await tx.cartItem.create({ data: { cartId, productId, variantId, quantity: 1 } });
+        }
+      }
+      return true;
+    });
+    if (!added) {
+      res.status(400).json({ error: `Quantity must be between 1 and ${MAX_QUANTITY}.` });
+      return;
+    }
+    res.status(200).json(presentCart(await loadPricedCart(cartId)));
+  } catch (error) {
+    console.error('Failed to add a set to the cart:', error);
+    res.status(500).json({ error: 'Failed to add the set' });
   }
 };
 

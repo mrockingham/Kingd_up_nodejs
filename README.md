@@ -50,6 +50,10 @@ The type, collection, description and visibility belong to the store, and the im
 
 `GET /products` accepts `type` and `collection`.
 
+## Sets
+
+A set offers two to four products together, such as a hoodie and sweatpants. The pieces stay normal products, so they are still sold on their own. Sets are made on `/admin/products` and start hidden. It is for sale only while every piece is. Each set has its own discount, 5% unless changed, which comes off each piece. Any complete set in the bag gets it, even when the pieces were added one by one. The shop shows only the lower price. Adding one puts each piece in the bag as its own line, and the order keeps the price paid for each.
+
 ## Order emails
 
 Customers get one email when the order is paid and one for each package, sent through [Resend](https://resend.com) over HTTPS, because Render's free plan blocks SMTP. An email that fails is tried again every 15 minutes while the server is running, for up to three days. Emails for test payments go out only for orders placed while signed in as an admin.

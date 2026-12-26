@@ -7,6 +7,7 @@ import {
   syncPrintfulHandler,
 } from "../controllers/admin.controller";
 import { listProducts, productCosts, setPrices, updateProduct } from "../controllers/adminProducts.controller";
+import { createSet, deleteSet, listAllSets, updateSet } from "../controllers/set.controller";
 import { retryFulfillment } from "../controllers/checkout.controller";
 import { shippingUpdatesStatus, syncOrderShipping, turnOnShippingUpdates } from "../controllers/shipping.controller";
 import { printfulGarment, printfulStatus } from "../controllers/printfulCatalog.controller";
@@ -50,6 +51,18 @@ router.put("/products/:id/prices", setPrices);
 
 // GET /api/admin/products/:id/costs - What Printful charges for each variant (read-only)
 router.get("/products/:id/costs", productCosts);
+
+// GET /api/admin/sets - Every set, hidden ones included
+router.get("/sets", listAllSets);
+
+// POST /api/admin/sets - Offer products together. A new set starts hidden.
+router.post("/sets", createSet);
+
+// PATCH /api/admin/sets/:id - Change a set's name, description, pieces or visibility
+router.patch("/sets/:id", updateSet);
+
+// DELETE /api/admin/sets/:id - Remove a set. Its products stay.
+router.delete("/sets/:id", deleteSet);
 
 // --- Other Admin Routes ---
 

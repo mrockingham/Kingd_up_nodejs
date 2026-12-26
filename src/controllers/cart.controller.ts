@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { canAccessCart, getRequestUserId, signGuestCart } from '../utils/cartAccess';
+import { loadPricedCart, presentCart } from '../services/setPricing.services';
 
 const prisma = new PrismaClient();
 
@@ -47,29 +48,14 @@ export const getCartWithTotal = async (req: Request, res: Response): Promise<any
   }
 
   try {
-    const cart = await prisma.cart.findUnique({
-      where: { id: cartId },
-      include: {
-        items: {
-          include: {
-            product: true,
-            variant: true,
-          },
-        },
-      },
-    });
+    const priced = await loadPricedCart(cartId);
 
     // The same answer for a missing cart and someone else's cart.
-    if (!cart || !canAccessCart(req, cart)) {
+    if (!priced || !canAccessCart(req, priced.cart)) {
       return res.status(404).json({ error: 'Cart not found' });
     }
 
-    const total = cart.items.reduce((acc: number, item: any) => {
-      const price = item.variant?.price ?? 0;
-      return acc + price * item.quantity;
-    }, 0);
-
-    res.status(200).json({ ...cart, total });
+    res.status(200).json(presentCart(priced));
   } catch (error) {
     console.error('❌ Failed to calculate cart total:', error);
     res.status(500).json({ error: 'Failed to calculate cart total' });
