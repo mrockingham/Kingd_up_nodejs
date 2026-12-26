@@ -104,6 +104,31 @@ model Product {
   variants     Variant[]
   cartItems    CartItem[]
   orderItems   OrderItem[]
+  setPieces    ProductSetPiece[]
+}
+
+// Products the shop also offers together. Each piece stays a normal product with its own price.
+model ProductSet {
+  id              Int               @id @default(autoincrement())
+  name            String
+  description     String?
+  hidden          Boolean           @default(true)
+  // Taken off each piece when all of them are bought together.
+  discountPercent Int               @default(5)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  pieces          ProductSetPiece[]
+}
+
+model ProductSetPiece {
+  setId     Int
+  productId Int
+  position  Int
+  set       ProductSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+  product   Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([setId, productId])
+  @@index([productId])
 }
 
 model Variant {

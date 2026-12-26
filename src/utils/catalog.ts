@@ -1,6 +1,9 @@
 /** What a product must be for shoppers to see and buy it. */
 export const FOR_SALE = { synced: true, hidden: false } as const;
 
+/** A set is for sale only while every piece in it is. */
+export const SET_FOR_SALE = { hidden: false, pieces: { some: {}, every: { product: FOR_SALE } } };
+
 /** The shop has a page for each of these. Keep in step with src/data/collections.ts in the frontend. */
 export const COLLECTIONS = ['crown', 'originals', 'off-script', 'root-access'] as const;
 
