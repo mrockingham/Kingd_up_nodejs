@@ -82,6 +82,8 @@ const PLACEMENTS = [
   'embroidery_chest_left', 'embroidery_sleeve_left_top', 'embroidery_sleeve_right_top',
 ];
 
+type PrintFile = { width: number; height: number; dpi: number };
+
 export type Garment = {
   key: GarmentKey;
   printfulId: number;
@@ -90,7 +92,14 @@ export type Garment = {
   colors: {
     name: string;
     code: string;
-    sizes: { size: string; variantId: number; price: number; inStock: boolean }[];
+    sizes: {
+      size: string;
+      variantId: number;
+      price: number;
+      inStock: boolean;
+      /** Only the placements whose print file differs from the one in `placements`. Null when this size can't be printed there. */
+      printFiles?: Record<string, PrintFile | null>;
+    }[];
     /** Template id for each placement. */
     templates: Record<string, number>;
   }[];
@@ -104,7 +113,7 @@ export type Garment = {
     /** Null when Printful lists no price for this placement. */
     additionalPrice: number | null;
     /** The print file for the size shown in the studio. */
-    printFile: { width: number; height: number; dpi: number };
+    printFile: PrintFile;
     /** True when other sizes need a different print file. */
     variesBySize: boolean;
   }[];
@@ -166,11 +175,21 @@ async function loadGarment(key: GarmentKey): Promise<Garment> {
     throw new Error(`The studio knows none of Printful's placements for product ${id}: ${offered}`);
   }
 
+  const otherPrintFiles = (variantId: number) => {
+    const others = placements.flatMap(({ id: placement, printFile }) => {
+      const file = printfiles.printfiles.find((item) => item.printfile_id === filesOf.get(variantId)[placement]);
+      if (file?.width === printFile.width && file.height === printFile.height && file.dpi === printFile.dpi) return [];
+      return [[placement, file ? { width: file.width, height: file.height, dpi: file.dpi } : null] as const];
+    });
+    return others.length ? { printFiles: Object.fromEntries(others) } : {};
+  };
+
   const colors = shown.map((variant) => ({
     name: variant.color,
     code: hexColor(variant.color_code) ?? '#888888',
     sizes: byColor.get(variant.color).map((item) => ({
       size: item.size, variantId: item.id, price: Number(item.price), inStock: Boolean(item.in_stock),
+      ...otherPrintFiles(item.id),
     })),
     templates: Object.fromEntries((templatesOf.get(variant.id) ?? [])
       .filter((item) => placements.some(({ id }) => id === item.placement))
