@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { authenticate } from "../middleware/auth";
 import { isAdmin } from "../middleware/admin";
 import {
@@ -10,6 +10,12 @@ import { listProducts, productCosts, setPrices, updateProduct } from "../control
 import { retryFulfillment } from "../controllers/checkout.controller";
 import { shippingUpdatesStatus, syncOrderShipping, turnOnShippingUpdates } from "../controllers/shipping.controller";
 import { printfulGarment, printfulStatus } from "../controllers/printfulCatalog.controller";
+import {
+  publishStudioDesign,
+  studioProducts,
+  studioProductStatus,
+  uploadStudioFile,
+} from "../controllers/studio.controller";
 
 const router = Router();
 router.use(authenticate, isAdmin);
@@ -55,5 +61,17 @@ router.get("/printful/status", printfulStatus);
 
 // GET /api/admin/printful/garments/:key - A blank's colors, costs and print areas (read-only)
 router.get("/printful/garments/:key", printfulGarment);
+
+// POST /api/admin/studio/files - Keep a print file until Printful has fetched it
+router.post("/studio/files", express.raw({ type: "image/png", limit: "40mb" }), uploadStudioFile);
+
+// POST /api/admin/studio/products - Create a product in Printful and a hidden copy in the shop
+router.post("/studio/products", publishStudioDesign);
+
+// GET /api/admin/studio/products?design= - The products made from a design
+router.get("/studio/products", studioProducts);
+
+// GET /api/admin/studio/products/:externalId - Whether Printful has finished with a new product
+router.get("/studio/products/:externalId", studioProductStatus);
 
 export default router;

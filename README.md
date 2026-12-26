@@ -68,7 +68,16 @@ See [test/README.md](test/README.md).
 
 ## Design studio
 
-The studio reads two admin-only routes. Both only read from Printful, and neither returns the key.
+These admin-only routes only read from Printful, and neither returns the key.
 
 - `GET /api/admin/printful/status` gives the stores the key can see, their type, and whether the key may create products. A value is null when Printful doesn't say. Listing stores needs the key's `stores_list` permission and creating products needs `sync_products`. Printful only accepts new products through its API in stores of type `native` (Manual orders / API).
 - `GET /api/admin/printful/garments/:key` (the keys in `GARMENTS`, such as `tee` or `zip-hoodie`) gives a blank's colors, sizes, costs, print areas and garment pictures. It is kept in memory for an hour.
+
+Creating a product from a design uses these admin-only routes:
+
+- `POST /api/admin/studio/files` keeps a print file (a PNG) in the database. Printful downloads it from `/studio-files/<hash>.png`, which is public because Printful doesn't sign in. The file is deleted once Printful has its own copy.
+- `POST /api/admin/studio/products` creates the product in Printful and a hidden copy in the shop. It checks sizes, sides, threads and file sizes against Printful's catalog first. The external id is a hash of the design, so sending the same design again returns the product it already has. It never places or confirms an order.
+- `GET /api/admin/studio/products/:externalId` reports whether Printful has finished with the print files and copies its newest pictures into the shop.
+- `GET /api/admin/studio/products?design=` lists the products made from one design.
+
+Render sets `RENDER_EXTERNAL_URL`, which the file addresses need. Nothing here changes or deletes a product in Printful.

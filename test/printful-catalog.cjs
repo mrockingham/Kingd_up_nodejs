@@ -93,7 +93,9 @@ test('printful catalog',async t=>{
       {id:'back',title:'Back print',additionalPrice:5.95,printFile:{width:1800,height:2400,dpi:150},variesBySize:false}]);
     assert.deepEqual(data.colors.map(c=>[c.name,c.code,c.sizes.length,c.templates]),
       [['Black','#0b0b0b',2,{front:10,back:11}],['White','#ffffff',1,{front:13}]]);
-    assert.deepEqual(data.colors[0].sizes[0],{size:'S',variantId:1,price:21,inStock:false});
+    assert.deepEqual(data.colors[0].sizes[0],{size:'S',variantId:1,price:21,inStock:false,
+      printFiles:{front:{width:1500,height:2000,dpi:150}}});
+    assert.equal('printFiles' in data.colors[0].sizes[1],false,'the size shown needs no exception');
     assert.deepEqual(Object.keys(data.templates),['10','11','13']);
     assert.equal(data.templates[13].backgroundColor,'#ffffff');
     assert.deepEqual(data.templates[10].printArea,{x:350,y:228,width:299,height:399});

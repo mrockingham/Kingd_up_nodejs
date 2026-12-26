@@ -110,6 +110,111 @@ export async function submitOrder(body:Draft, mode:SubmitMode='simulate') {
   }
 }
 
+/** Copies one product, as Printful returns it from /store/products/:id, into the shop. Null when it can't be used. */
+export async function importProduct(details: any, { hideNew }: { hideNew: boolean }) {
+  const productName = details.sync_product?.name;
+  const image = details.sync_product?.thumbnail_url || '';
+
+  if (!productName || !details.sync_product?.id) {
+    console.warn(`⏭️ Skipping invalid product ${details.sync_product?.id}:`, productName);
+    return null;
+  }
+
+  const printfulId = details.sync_product.id;
+  const slug = slugify(productName, { lower: true, strict: true }) + '-' + printfulId;
+
+  let savedProduct = await prisma.product.upsert({
+    where: { printfulId },
+    update: {
+      name: productName,
+      externalId: details.sync_product?.external_id,
+      thumbnailUrl: image,
+      slug,
+      synced: true,
+    },
+    create: {
+      printfulId,
+      name: productName,
+      externalId: details.sync_product?.external_id,
+      description: details.sync_product?.description || '',
+      thumbnailUrl: image,
+      slug,
+      synced: true,
+      hidden: hideNew,
+    },
+  });
+
+  const syncVariantIds: number[] = [];
+  const garment = details.sync_variants?.[0]?.product?.name;
+  if (!savedProduct.type && garment) {
+    savedProduct = await prisma.product.update({
+      where: { id: savedProduct.id },
+      data: { type: clothingTypeOf(garment) },
+    });
+  }
+
+  const priced = await prisma.variant.findMany({
+    where: { productId: savedProduct.id, ownPrice: { not: null } },
+    select: { syncVariantId: true, ownPrice: true },
+  });
+  const ownPrices = new Map(priced.map((v) => [String(v.syncVariantId), v.ownPrice]));
+
+  for (const variant of details.sync_variants) {
+    const price = parseFloat(variant.retail_price || '0');
+    const orderableVariantId = variant.variant_id;
+    const ownPrice = ownPrices.get(String(variant.id));
+
+   
+    const defaultFile = variant.files.find((f: { type: string; }) => f.type === 'default');
+    const previewFile = variant.files.find((f: { type: string; }) => f.type === 'preview');
+    
+    const designFileId = defaultFile?.id;
+    
+ 
+    const thumbnailUrl = previewFile?.preview_url || defaultFile?.preview_url || '';
+
+    if (!variant.id || !orderableVariantId || !Number.isFinite(price) || price <= 0) {
+      console.warn(`⏭️ Skipping variant with no orderable ID: ${variant.name}`);
+      continue;
+    }
+
+    await prisma.variant.upsert({
+      where: { syncVariantId: variant.id },
+      update: {
+        printfulId: orderableVariantId,
+        productId: savedProduct.id,
+        designFileId: designFileId,
+        name: variant.name,
+        sku: variant.sku || String(variant.id),
+        // The shop shows retailPrice and checkout charges price, so they always change together.
+        retailPrice: ownPrice === undefined ? variant.retail_price : ownPrice.toFixed(2),
+        price: ownPrice ?? price,
+        thumbnailUrl: thumbnailUrl, 
+        size: variant.size,
+        color: variant.color,
+        availabilityStatus: variant.availability_status || 'unknown',
+      },
+      create: {
+        syncVariantId: variant.id,
+        printfulId: orderableVariantId,
+        productId: savedProduct.id,
+        designFileId: designFileId, 
+        name: variant.name,
+        sku: variant.sku || String(variant.id),
+        retailPrice: variant.retail_price,
+        price,
+        thumbnailUrl: thumbnailUrl,
+        size: variant.size,
+        color: variant.color,
+        availabilityStatus: variant.availability_status || 'unknown',
+      },
+    });
+
+    syncVariantIds.push(variant.id);
+  }
+  return { product: savedProduct, syncVariantIds };
+}
+
 // New products start hidden, so an admin can add a collection and description before shoppers see them.
 export const syncPrintfulProducts = async ({ hideNew = true } = {}) => {
   try {
@@ -126,113 +231,13 @@ export const syncPrintfulProducts = async ({ hideNew = true } = {}) => {
     if (!products.length) throw new Error('Printful returned no products');
     const variantIds: number[] = [];
     let productCount = 0;
-    let variantCount = 0;
 
     for (const product of products) {
       const productDetails = await printful.get(`/store/products/${product.id}`);
-      const details = productDetails.data.result;
-
-      const productName = details.sync_product?.name;
-      const image = details.sync_product?.thumbnail_url || '';
-
-      if (!productName || !details.sync_product?.id) {
-        console.warn(`⏭️ Skipping invalid product ${product.id}:`, productName);
-        continue;
-      }
-
-      const slug = slugify(productName, { lower: true, strict: true }) + '-' + product.id;
-
-      const savedProduct = await prisma.product.upsert({
-        where: { printfulId: product.id },
-        update: {
-          name: productName,
-          externalId: details.sync_product?.external_id,
-          thumbnailUrl: image,
-          slug,
-          synced: true,
-        },
-        create: {
-          printfulId: product.id,
-          name: productName,
-          externalId: details.sync_product?.external_id,
-          description: details.sync_product?.description || '',
-          thumbnailUrl: image,
-          slug,
-          synced: true,
-          hidden: hideNew,
-        },
-      });
-
-      const garment = details.sync_variants?.[0]?.product?.name;
-      if (!savedProduct.type && garment) {
-        await prisma.product.update({
-          where: { id: savedProduct.id },
-          data: { type: clothingTypeOf(garment) },
-        });
-      }
-
+      const imported = await importProduct(productDetails.data.result, { hideNew });
+      if (!imported) continue;
+      variantIds.push(...imported.syncVariantIds);
       productCount++;
-
-      const priced = await prisma.variant.findMany({
-        where: { productId: savedProduct.id, ownPrice: { not: null } },
-        select: { syncVariantId: true, ownPrice: true },
-      });
-      const ownPrices = new Map(priced.map((v) => [String(v.syncVariantId), v.ownPrice]));
-
-      for (const variant of details.sync_variants) {
-        const price = parseFloat(variant.retail_price || '0');
-        const orderableVariantId = variant.variant_id;
-        const ownPrice = ownPrices.get(String(variant.id));
-
-       
-        const defaultFile = variant.files.find((f: { type: string; }) => f.type === 'default');
-        const previewFile = variant.files.find((f: { type: string; }) => f.type === 'preview');
-        
-        const designFileId = defaultFile?.id;
-        
-     
-        const thumbnailUrl = previewFile?.preview_url || defaultFile?.preview_url || '';
-
-        if (!variant.id || !orderableVariantId || !Number.isFinite(price) || price <= 0) {
-          console.warn(`⏭️ Skipping variant with no orderable ID: ${variant.name}`);
-          continue;
-        }
-
-        await prisma.variant.upsert({
-          where: { syncVariantId: variant.id },
-          update: {
-            printfulId: orderableVariantId,
-            productId: savedProduct.id,
-            designFileId: designFileId,
-            name: variant.name,
-            sku: variant.sku || String(variant.id),
-            // The shop shows retailPrice and checkout charges price, so they always change together.
-            retailPrice: ownPrice === undefined ? variant.retail_price : ownPrice.toFixed(2),
-            price: ownPrice ?? price,
-            thumbnailUrl: thumbnailUrl, 
-            size: variant.size,
-            color: variant.color,
-            availabilityStatus: variant.availability_status || 'unknown',
-          },
-          create: {
-            syncVariantId: variant.id,
-            printfulId: orderableVariantId,
-            productId: savedProduct.id,
-            designFileId: designFileId, 
-            name: variant.name,
-            sku: variant.sku || String(variant.id),
-            retailPrice: variant.retail_price,
-            price,
-            thumbnailUrl: thumbnailUrl,
-            size: variant.size,
-            color: variant.color,
-            availabilityStatus: variant.availability_status || 'unknown',
-          },
-        });
-
-        variantIds.push(variant.id);
-        variantCount++;
-      }
     }
 
     // Only reached after a complete import. Past orders still point at these rows, so hide
@@ -250,7 +255,7 @@ export const syncPrintfulProducts = async ({ hideNew = true } = {}) => {
     });
 
     console.log('Hid %d products that are no longer in Printful', hidden.count);
-    console.log('Synced %d products and %d variants', productCount, variantCount);
+    console.log('Synced %d products and %d variants', productCount, variantIds.length);
   } catch (error) {
     const code = axios.isAxiosError(error) ? error.response?.status || error.code : error?.code;
     console.error('Printful catalog sync failed', code || 'unknown');

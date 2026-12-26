@@ -12,6 +12,7 @@ import cartRoutes from './routes/cart.routes';
 import cartItemRoutes from './routes/cartItem.routes';
 import checkoutRoutes from './routes/checkout.routes';
 import { handlePrintfulWebhook } from './controllers/shipping.controller';
+import { serveStudioFile } from './controllers/studio.controller';
 import { startOrderEmails } from './services/orderEmails.services';
 
 import { handleStripeWebhook, replayTestDraft } from './controllers/checkout.controller';
@@ -47,6 +48,7 @@ app.use(cors(
 app.use(express.json());
 
 app.post('/printful-webhook', handlePrintfulWebhook);
+app.get('/studio-files/:name', serveStudioFile);
 
 
 app.get("/ping", (req, res) =>{
